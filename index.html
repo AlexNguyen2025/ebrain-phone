@@ -239,11 +239,11 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       </div>
     </div>
     <div class="perms">
-      <button class="perm p-public" data-perm="public" disabled><span>Công khai<small>Bài báo, kiến thức phổ biến · AI miễn phí</small></span>
+      <button class="perm p-public" data-perm="public" disabled><span>Công khai<small>Lưu vào kho, hỏi lại được. Bài báo, kiến thức chung</small></span>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/></svg></button>
-      <button class="perm p-private" data-perm="private" disabled><span>Riêng tư<small>Việc công ty, cá nhân · AI trả phí, không lưu</small></span>
+      <button class="perm p-private" data-perm="private" disabled><span>Riêng tư<small>Lưu vào kho, hỏi lại được. Việc công ty, cá nhân</small></span>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></button>
-      <button class="perm p-local" data-perm="local" disabled><span>Không gửi<small>Chỉ lưu, AI không bao giờ đọc</small></span>
+      <button class="perm p-local" data-perm="local" disabled><span>Không gửi AI<small>Vẫn lưu vào kho, chỉ tìm lại được trên máy tính</small></span>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg></button>
     </div>
     <div class="warn" id="warn">Ghi chú đi qua <b>Google Drive của bạn</b> vài phút rồi về máy tính và bị xóa khỏi Drive. Số CCCD, giấy tờ quan trọng nên nhập trên máy tính; đừng đọc chúng bằng micro.</div>
@@ -380,16 +380,25 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   var TK_EN = " the a an of to in and or is are was were what how why for on with by be this that it as at from do does did can about which who whom into than then there their these those ";
   var TK_PLAIN = " cho trong khi sao hay theo qua nay ta ra do ai" + TK_EN;   // cau co dau: "Minh" (ten) khac "mình"
   var TK_ASCII = " la va cua cac nhung trong cho voi co khong duoc nay do mot the nao gi ve tu den thi ma se da dang cung nhu de khi tai theo hay hoac neu vi bi toi ban minh chung ta nguoi rat qua lai nhieu it dieu viec cai kia ay sao bao gio o ra vao len xuong nen can phai hon ai dau vay nhi ha" + TK_EN;
-  function tkWords(text) {   // -> [[khoa giu dau, dang bo dau], ...]
-    var raw = String(text || "").toLowerCase().normalize("NFC").match(/[0-9a-z\u00c0-\u024f\u1e00-\u1eff]+/g) || [];
-    var acc = raw.some(function (w) { return /[^\x00-\x7f]/.test(w); }), out = [];
-    raw.forEach(function (w) {
-      var d = w.normalize("NFD"), p = d.replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
-      if (p.length < 2) return;
-      if ((p !== w ? TK_VI : acc ? TK_PLAIN : TK_ASCII).indexOf(" " + w + " ") >= 0) return;
-      out.push([d.replace(/[\u0300\u0301\u0303\u0309\u0323]/g, "") + (d.match(/[\u0300\u0301\u0303\u0309\u0323]/g) || []).join(""), p]);
-    });
-    out.acc = acc;
+  var TK_RE = /[0-9a-z\u00c0-\u024f\u1e00-\u1eff]+/gi;
+  function tkPlain(w) { return w.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d"); }
+  function tkRaw(text) {
+    var raw = String(text || "").toLowerCase().normalize("NFC").match(TK_RE) || [];
+    raw.acc = raw.some(function (w) { return /[^\x00-\x7f]/.test(w); });
+    return raw;
+  }
+  function tkKey(w) {
+    var d = w.normalize("NFD");
+    return d.replace(/[\u0300\u0301\u0303\u0309\u0323]/g, "") + (d.match(/[\u0300\u0301\u0303\u0309\u0323]/g) || []).join("");
+  }
+  function tkWord(w, acc) {   // -> [khoa giu dau, dang bo dau]; null = tu phu / qua ngan
+    var p = tkPlain(w);
+    if (p.length < 2 || (p !== w ? TK_VI : acc ? TK_PLAIN : TK_ASCII).indexOf(" " + w + " ") >= 0) return null;
+    return [tkKey(w), p];
+  }
+  function tkWords(text, acc) {
+    var raw = tkRaw(text), a = acc || raw.acc, out = raw.map(function (w) { return tkWord(w, a); }).filter(Boolean);
+    out.acc = a;
     return out;
   }
   function tkBag(ws, into) { ws.forEach(function (w) { into[w[0]] = 1; into["~" + w[1]] = 1; }); return into; }
@@ -398,11 +407,11 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     [T, M, B].forEach(function (ws) { for (var i = 1; i < ws.length; i++) pairs[ws[i - 1][1] + " " + ws[i][1]] = 1; });
     var b = tkBag(B, Object.create(null));
     tkBag(tkWords(String(body || "").replace(/(\d)[ .](?=\d)/g, "$1")), b);
-    return { t: tkBag(T, Object.create(null)), m: tkBag(M, Object.create(null)), b: b, pairs: pairs,
+    return { head: String(title || "") + " " + String(mid || ""), body: String(body || ""), t: tkBag(T, Object.create(null)), m: tkBag(M, Object.create(null)), b: b, pairs: pairs,
              bw: 1 / (1 + Math.max(0, Math.log(Math.max(1, B.length) / 200) / Math.LN10)) };
   }
-  function tkSearch(preps, query, k) {   // -> chi so cac bai khop, tot nhat truoc
-    var ws = tkWords(query), seen = {}, q = [];
+  function tkSearch(preps, query, k, cut, acc) {   // -> chi so cac bai khop, tot nhat truoc
+    var ws = tkWords(query, acc), seen = {}, q = [];
     ws.forEach(function (w) {
       if (seen[w[0]]) return; seen[w[0]] = 1;
       q.push(ws.acc ? (w[0] !== w[1] ? [w[0], w[1]] : [w[0]]) : ["~" + w[1]]);
@@ -430,7 +439,136 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       hits.push([score * Math.sqrt(matched / total), n]);
     });
     hits.sort(function (a, b) { return b[0] - a[0] || a[1] - b[1]; });
-    return hits.filter(function (h) { return h[0] >= hits[0][0] * 0.5; }).slice(0, k || 5).map(function (h) { return h[1]; });
+    return hits.filter(function (h) { return h[0] >= hits[0][0] * (cut === undefined ? 0.5 : cut); }).slice(0, k || 5).map(function (h) { return h[1]; });
+  }
+  // ---- J73: hieu cau go sai / hoi 1 ten (ban goc: retrieval.fix_query, lookup_term, find) ----
+  var TK_ABBR = { "nhiu": "nhiêu", "bn": "bao nhiêu", "bnhieu": "bao nhiêu", "bnhiu": "bao nhiêu", "ko": "không", "hok": "không", "dc": "được", "đc": "được", "ntn": "thế nào" };
+  var TK_FILL = ["thông tin", "tất cả", "mọi thứ", "toàn bộ", "có gì", "về", "thong tin", "tat ca", "moi thu", "toan bo", "co gi", "ve"];
+  function tkDist(a, b) {   // so lan go nham: thieu, thua, sai 1 chu, dao 2 chu canh nhau = 1
+    var p2 = [], p = [], c, i, j, v;
+    for (j = 0; j <= b.length; j++) p.push(j);
+    for (i = 1; i <= a.length; i++) {
+      c = [i];
+      for (j = 1; j <= b.length; j++) {
+        v = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] !== b[j - 1] ? 1 : 0));
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, p2[j - 2] + 1);
+        c.push(v);
+      }
+      p2 = p; p = c;
+    }
+    return p[b.length];
+  }
+  // am tiet tieng Viet viet dung (bo dau): la tu that, khong doan thanh tu khac
+  var TK_SYL = /^(?:(?:ngh|gh|k)(?=[eiy])|(?:ng|g|c)(?![eiy])|gi|kh|ch|nh|ph|qu?|th|tr|b|d|h|l|m|n|p|r|s|t|v|x)?(a|ac|ach|ai|am|an|ang|anh|ao|ap|at|au|ay|e|ec|ech|em|en|eng|enh|eo|ep|et|eu|i|ia|ich|iec|iem|ien|ieng|iep|iet|ieu|im|in|inh|ip|it|iu|o|oa|oac|oach|oai|oam|oan|oang|oanh|oat|oay|oc|oe|oen|oeo|oet|oi|om|on|ong|op|ot|u|ua|uan|uang|uat|uay|uc|ue|uech|uenh|ui|um|un|ung|uo|uoc|uoi|uom|uon|uong|uop|uot|uou|up|ut|uu|uy|uya|uych|uyen|uyet|uynh|uyt|uyu|y|yem|yen|yet|yeu)$/;
+  function tkVocab(preps) {   // {tu: [khoa, bo dau, so bai co o tieu de / ket luan, so bai, so lan viet hoa, so lan]}
+    if (preps.voc) return preps.voc;
+    var v = Object.create(null), out = Object.create(null);
+    function at(w) { return v[w] || (v[w] = [null, "", 0, 0, 0, 0]); }
+    preps.forEach(function (p) {
+      var head = Object.create(null), all = Object.create(null);
+      (p.head.normalize("NFC").match(TK_RE) || []).forEach(function (o) {
+        var w = o.toLowerCase(), e = at(w);
+        head[w] = all[w] = 1; e[5]++;
+        if (o.charAt(0) !== w.charAt(0)) e[4]++;
+      });
+      tkRaw(p.body).forEach(function (w) { all[w] = 1; });
+      for (var h in head) v[h][2]++;
+      for (var a in all) at(a)[3]++;
+    });
+    for (var w in v) {
+      var k = /\d/.test(w) ? null : tkWord(w, true);
+      if (k) { v[w][0] = k[0]; v[w][1] = k[1]; out[w] = v[w]; }
+    }
+    preps.voc = out;
+    return out;
+  }
+  function tkClosest(voc, k, acc) {
+    var plain = k[1], mine = acc ? k[0] : plain, best = null, w, e, d, nw, r, i;
+    if (plain.length < 3) return "";
+    var lim = plain.length <= 6 ? 1 : 2, real = TK_SYL.test(plain), st = null, sp;
+    function one(s) { return s.replace(/(.)\1+/g, "$1"); }
+    function sorted(s) { return s.split("").sort().join(""); }
+    function less(x, y) { for (var n = 0; n < x.length; n++) if (x[n] !== y[n]) return x[n] < y[n]; return false; }
+    for (w in voc) {
+      e = voc[w];
+      if (e[1].charAt(0) !== plain.charAt(0) || Math.abs(e[1].length - plain.length) > lim) continue;
+      if (e[1] === plain) { if (!e[2]) continue; d = 0.5; nw = plain; }
+      else if (real) continue;
+      else if (one(e[1]) === one(plain)) { d = 0.5; nw = w; }
+      else {
+        d = tkDist(mine, acc ? e[0] : e[1]);
+        if (d > lim) continue;
+        if (sorted(e[1]) === sorted(plain)) d -= 0.2;
+        nw = w;
+      }
+      r = [d + (e[2] ? 0 : 0.5), -e[2], -e[3], w];
+      if (!best || less(r, best[0])) best = [r, acc ? nw : e[1]];
+    }
+    var stop = (acc ? TK_VI : TK_ASCII + TK_EN).trim().split(/\s+/);
+    for (i = 0; i < stop.length; i++) {
+      sp = tkPlain(stop[i]);
+      if (stop[i].length < 3 || sp.charAt(0) !== plain.charAt(0)) continue;
+      d = one(sp) === one(plain) ? 0.5 : real ? 9 : tkDist(mine, acc ? tkKey(stop[i]) : stop[i]);
+      if (d <= 1 && (!st || less([d, stop[i]], st))) st = [d, stop[i]];
+    }
+    if (st && (!best || best[0][0] > st[0])) return st[1];
+    return best ? best[1] : "";
+  }
+  function tkFix(preps, query) {   // tu khong co trong kho -> tu gan nhat co trong kho; ma so khong bao gio sua
+    var voc = tkVocab(preps), acc = tkRaw(query).acc, keys = Object.create(null), plains = Object.create(null);
+    for (var w in voc) { keys[voc[w][0]] = 1; plains[voc[w][1]] = 1; }
+    return String(query || "").normalize("NFC").replace(TK_RE, function (o) {
+      var w = o.toLowerCase(), k = tkWord(w, acc);
+      if (!k || /\d/.test(w) || (acc && k[0] !== k[1] ? keys[k[0]] : plains[k[1]])) return o;
+      var ab = Object.prototype.hasOwnProperty.call(TK_ABBR, w) ? TK_ABBR[w] : "";
+      var n = ab ? (acc ? ab : tkPlain(ab)) : tkClosest(voc, k, acc);
+      if (!n || n === w) return o;
+      return o.charAt(0) !== w.charAt(0) ? n.charAt(0).toUpperCase() + n.slice(1) : n;
+    });
+  }
+  function tkLook(preps, query) {   // hoi bang 1 ten: "Lan?", "bé Lan", "thông tin về Lan" -> "Lan" (hien het); cau hoi khac -> ""
+    var ws = String(query || "").normalize("NFC").match(TK_RE) || [], cut = true, i;
+    while (cut) {
+      cut = false;
+      for (i = 0; i < TK_FILL.length; i++) {
+        var f = TK_FILL[i].split(" ");
+        if (ws.length > f.length && ws.slice(0, f.length).join(" ").toLowerCase() === TK_FILL[i]) { ws = ws.slice(f.length); cut = true; }
+      }
+    }
+    if (!ws.length || ws.length > 3) return "";
+    function up(w) { return w.charAt(0) !== w.charAt(0).toLowerCase(); }
+    if (ws.length > 1) {
+      if (ws.every(up)) return ws.join(" ");
+      var names = ws.slice(1).filter(up);
+      return names.length && ws.length - names.length === 1 ? names.join(" ") : "";
+    }
+    var one = ws[0], low = one.toLowerCase(), acc = /[^\x00-\x7f]/.test(one), best = null, voc = tkVocab(preps);
+    if (!acc) {
+      for (var w in voc) {
+        var e = voc[w];
+        if (e[1] === low && e[5] && e[4] / e[5] >= 0.7 && (!best || e[4] > best[0] || (e[4] === best[0] && w > best[1]))) best = [e[4], w];
+      }
+      if (best) return best[1] === low && up(one) ? one : best[1].charAt(0).toUpperCase() + best[1].slice(1);
+    }
+    return tkWord(low, acc) ? one : "";
+  }
+  function tkName(preps, query) {   // ten rieng trung tu phu ("An?"): tim dung chu viet hoa nam giua cau ("Bé An"), tieu de truoc
+    var ws = String(query || "").normalize("NFC").match(TK_RE) || [], hd = [], bd = [];
+    if (ws.length !== 1 || ws[0].length < 2 || /^\d+$/.test(ws[0])) return null;
+    var n = ws[0].charAt(0).toUpperCase() + ws[0].slice(1).toLowerCase(), L = "[0-9a-zA-Z\\u00c0-\\u024f\\u1e00-\\u1eff]";
+    var rx = new RegExp(L + " " + n + "(?!" + L + ")");
+    preps.forEach(function (p, i) { if (rx.test(p.head.normalize("NFC"))) hd.push(i); else if (rx.test(p.body.normalize("NFC"))) bd.push(i); });
+    hd = hd.concat(bd).slice(0, 30);
+    return hd.length ? { hits: hd, fixed: n, look: n } : null;
+  }
+  function tkFind(preps, query, k) {   // -> { hits: [chi so], fixed: cau da hieu, look: ten tra cuu }
+    var fixed = tkFix(preps, query), look = tkLook(preps, fixed), hits;
+    if (look) {
+      hits = tkSearch(preps, look, 30, 0, look !== look.toLowerCase());
+      if (hits.length) return { hits: hits, fixed: fixed, look: look };
+    }
+    hits = tkSearch(preps, fixed, k);
+    return !hits.length && tkName(preps, query) || { hits: hits, fixed: fixed, look: "" };
   }
   // ==== HET TIM KIEM CHUNG ====
   function toks(s) { return tkWords(s).map(function (w) { return w[1]; }); }
@@ -440,7 +578,6 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     });
   }
   prepIndex();
-  function search(q) { return tkSearch(index.preps, q, 10).map(function (i) { return index.items[i]; }); }
   function tagFor(it) {
     if (it.own && it.label === "known") return '<span class="tag known">Bạn ghi</span>';
     if (it.private) return '<span class="tag priv">Riêng tư</span>';
@@ -512,8 +649,8 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       };
     });
   }
-  function renderList(items, head, folded) {   // folded: co cau tra loi cua AI o tren -> danh sach gap lai
-    $("#hoi-body").innerHTML = (folded ? '<div id="answer"></div>' + (items.length ? '<details class="related"><summary>' + esc(head) + '</summary>' : "")
+  function renderList(items, head, folded, open) {   // folded: co cau tra loi cua AI o tren -> danh sach gap lai
+    $("#hoi-body").innerHTML = (folded ? '<div id="answer"></div>' + (items.length ? '<details class="related"' + (open ? " open" : "") + '><summary>' + esc(head) + '</summary>' : "")
       : '<p class="hint" style="margin:4px">' + esc(head) + '</p>') + items.map(function (it, i) {
       return '<div class="card hit" data-i="' + i + '">' + tagFor(it) + '<h3>' + esc(it.title) + '</h3><p>' + esc(it.statement) + '</p></div>';
     }).join("") + (folded && items.length ? "</details>" : "");
@@ -558,11 +695,13 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     $("#q").blur();
     lastQ = q;
     if (askTimer) { clearInterval(askTimer); askTimer = null; }
-    var hits = search(q);
+    var F = tkFind(index.preps, q, 10), hits = F.hits.map(function (i) { return index.items[i]; });
+    // script cu tren Google chua tu sua chu go sai: gui kem cach hieu cua dien thoai
+    var send = scriptVersion && scriptVersion < 8 && F.fixed !== q ? q + " (" + F.fixed + ")" : q;
     // cau hoi -> hoi AI luon, ke ca khi muc luc tren may chua thay: ghi chu vua gui co the con nam tren Drive
-    if (isQuestion(q) && navigator.onLine !== false && !(scriptVersion && scriptVersion < 4)) {
-      renderList(hits, "Xem " + hits.length + " ghi chú liên quan", true);
-      askAI(q, null);
+    if ((isQuestion(q) || F.look) && navigator.onLine !== false && !(scriptVersion && scriptVersion < 4)) {
+      renderList(hits, F.look ? "Tất cả " + hits.length + " ghi chú có nhắc tới “" + F.look + "”" : "Xem " + hits.length + " ghi chú liên quan", true, !!F.look);
+      askAI(q, null, send);
       return;
     }
     renderList(hits, hits.length ? hits.length + " ghi chú, sát nhất xếp trước" : "Kho chưa có thông tin này. Thử tên riêng hoặc từ khác có trong ghi chú.");
@@ -572,13 +711,13 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       ? '<div class="aibar"><span class="hint">Muốn AI trả lời: cập nhật script trên máy tính (tab Điện thoại).</span></div>'
       : '<div class="aibar"><span class="hint">AI đọc các ghi chú này rồi trả lời.</span><button class="btn dark" id="askai" type="button">Nhờ AI trả lời</button></div><div id="answer"></div>';
     $("#hoi-body").insertBefore(ai, $("#hoi-body").children[1] || null);
-    var b = $("#askai"); if (b) b.onclick = function () { askAI(q, b); };
+    var b = $("#askai"); if (b) b.onclick = function () { askAI(q, b, send); };
   };
-  function askAI(q, btn) {
+  function askAI(q, btn, send) {
     btn = btn || {};      // hoi thang tu o Hoi: khong co nut
     btn.disabled = true;
     $("#answer").innerHTML = '<div class="card answer"><div class="busy">Đang đọc ghi chú và trả lời…</div></div>';
-    api("phone_ask", { q: q }).then(function (d) {
+    api("phone_ask", { q: send || q }).then(function (d) {
       if (d.answer) {   // script ban 5 (J63): Google tra loi ngay, khong can may tinh
         if (q === lastQ) { btn.disabled = false; showAnswer(JSON.parse(d.answer)); }
         return;
@@ -671,8 +810,8 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       outs.forEach(function (o) { (o.codes || []).forEach(function (c) { if (codes.indexOf(c) < 0) codes.push(c); }); });
       show("ok", (codes.length ? "Đã đọc mã: <b>" + esc(codes.join(", ")) + "</b>. " : "") +
         (outs.length > 1 ? "Đã thêm <b>" + outs.length + " ảnh</b>. " : "") +
-        "Gõ/nói vài chữ chú thích nếu muốn (vd. “chỗ đậu xe”), rồi chọn <b>Công khai / Riêng tư / Không gửi</b>. " +
-        "Không gửi = AI không đọc ảnh, chỉ tìm lại được theo chú thích.");
+        "Gõ/nói vài chữ chú thích nếu muốn (vd. “chỗ đậu xe”), rồi chọn <b>Công khai / Riêng tư / Không gửi AI</b>. " +
+        "Không gửi AI = AI không đọc ảnh, chỉ tìm lại được theo chú thích.");
     }).catch(function (e) { show("err", esc(e.message || "Không xử lý được ảnh")); });
   }
   $("#cam").onclick = function () { $("#caminput").click(); };
