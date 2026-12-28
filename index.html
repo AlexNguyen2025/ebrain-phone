@@ -135,6 +135,9 @@ textarea::placeholder, input::placeholder { color: var(--grey); }
 .btn:disabled { opacity: .5; }
 .answer { margin-top: 12px; padding: 16px; border: 1.5px solid var(--gold); box-shadow: var(--shadow); }
 .answer h4 { margin: 0 0 10px; font-size: 11.5px; color: #9A5B00; text-transform: uppercase; letter-spacing: .08em; }
+.full { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.ketbar { padding: 14px 16px; margin-top: 12px; }
+.ketbar p { margin: 0 0 10px; font-size: 14.5px; }
 .pt { margin: 0 0 12px; color: var(--ink); font-size: 15px; }
 .pt small { display: block; color: var(--grey); font-size: 12.5px; margin-top: 2px; }
 .busy { display: flex; align-items: center; gap: 10px; color: var(--grey); font-size: 14px; }
@@ -186,7 +189,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   <!-- ket noi lan dau -->
   <div class="view" id="v-pair">
     <div class="card pair">
-      <h3>Kết nối với máy tính</h3>
+      <h3 id="pairhead">Kết nối với máy tính</h3>
       <p class="hint">Trên máy tính: trang nạp → tab <b>Điện thoại</b> → quét mã QR bằng camera, hoặc bấm <b>Sao chép link</b> rồi dán vào đây.</p>
       <input id="pairlink" placeholder="Dán link kết nối…" autocomplete="off">
       <button class="btn" id="pairbtn" type="button">Kết nối</button>
@@ -214,6 +217,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       <div class="stat"><b id="s-pend">–</b><span id="s-pend-l">chờ máy tính nhận</span></div>
       <div class="stat"><b id="s-kn">–</b><span id="s-kn-l">ghi chú trong kho</span></div>
     </div>
+    <div id="h-ket"></div>
     <h2>Mới trong kho<a href="#" id="h-more">Xem tất cả</a></h2>
     <div class="card"><ul class="list" id="h-new"></ul></div>
     <h2>Vừa gửi từ điện thoại</h2>
@@ -243,7 +247,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/></svg></button>
       <button class="perm p-private" data-perm="private" disabled><span>Riêng tư<small>Lưu vào kho, hỏi lại được. Việc công ty, cá nhân</small></span>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></button>
-      <button class="perm p-local" data-perm="local" disabled><span>Không gửi AI<small>Vẫn lưu vào kho, chỉ tìm lại được trên máy tính</small></span>
+      <button class="perm p-local" data-perm="local" disabled><span>Không gửi AI<small>AI không đọc. Bạn vẫn hỏi lại được trên điện thoại này</small></span>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg></button>
     </div>
     <div class="warn" id="warn">Ghi chú đi qua <b>Google Drive của bạn</b> vài phút rồi về máy tính và bị xóa khỏi Drive. Số CCCD, giấy tờ quan trọng nên nhập trên máy tính; đừng đọc chúng bằng micro.</div>
@@ -290,12 +294,12 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   function store(k, v) { try { if (v === undefined) return JSON.parse(localStorage.getItem(k) || "null"); localStorage.setItem(k, JSON.stringify(v)); } catch (e) { return null; } }
   function hm(d) { return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); }
 
-  // ---------- ket noi: link QR ...#u=<web app>&k=<khoa dien thoai> ----------
+  // ---------- ket noi: link QR ...#u=<web app>&k=<khoa dien thoai>&v=<chia mo ket, J77> ----------
   function parsePair(s) {
     var h = String(s || ""), i = h.indexOf("#"); if (i >= 0) h = h.slice(i + 1);
     var p = {};
     h.split("&").forEach(function (kv) { var j = kv.indexOf("="); if (j > 0) p[kv.slice(0, j)] = decodeURIComponent(kv.slice(j + 1)); });
-    if (/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(p.u || "") && (p.k || "").length > 20) return { u: p.u, k: p.k };
+    if (/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(p.u || "") && (p.k || "").length > 20) return { u: p.u, k: p.k, v: p.v || (cfg && cfg.k === p.k && cfg.v) || "" };
     return null;
   }
   var cfg = store("ebrain-cfg");
@@ -304,7 +308,8 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   $("#pairbtn").onclick = function () {
     var c = parsePair($("#pairlink").value);
     if (!c) { alert("Link không đúng. Sao chép lại link trong tab Điện thoại trên máy tính."); return; }
-    cfg = c; store("ebrain-cfg", cfg); go("home"); syncAll();
+    cfg = c; store("ebrain-cfg", cfg); $("#pairlink").value = "";
+    useIndex(raw).then(function () { go("home"); syncAll(); });
   };
 
   // ---------- dieu huong ----------
@@ -314,7 +319,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     current = v;
     ["pair", "home", "nap", "hoi"].forEach(function (x) { $("#v-" + x).classList.toggle("on", x === v); });
     [].forEach.call(document.querySelectorAll("nav.bottom button"), function (b) { b.classList.toggle("on", b.dataset.v === v); });
-    $("#nav").style.display = v === "pair" ? "none" : "";
+    $("#nav").style.display = cfg ? "" : "none";
     $("#micfab").classList.toggle("on", v === "nap");
     if (v !== "nap") stopMic();
     if (v === "home") renderHome();
@@ -363,15 +368,73 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   document.addEventListener("visibilitychange", function () { if (!document.hidden && cfg) { flush(); loadIndex(); } });
 
   // ---------- muc luc Knowledge (tim ngay tren may, mat song van tim duoc) ----------
-  var index = store("ebrain-index") || { updated: "", items: [] };
+  // ---- KET (J77): so giay to, mat khau, ghi chu "Khong gui AI". May tinh khoa AES-256; Google chi giu ban da khoa,
+  // AI chi thay ma nhu [MAT_KHAU_QWERTYUI]. Chia (cfg.v) nam trong ma QR, chi co tren may tinh va dien thoai nay.
+  var ket = { n: {}, docs: [] }, ketState = "";   // "" = khong co ket, "ok", "need" = chua co chia dung
+  var LOCK_RE = /\[?((?:KHOA\\?_BI\\?_MAT|MAT\\?_KHAU|SO\\?_GIAY\\?_TO|TAI\\?_KHOAN|SO\\?_THE)\\?_[A-Z]{8})\]?/g;
+  function unb64(s) {
+    var b = atob(String(s).replace(/-/g, "+").replace(/_/g, "/")), a = new Uint8Array(b.length);
+    for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i);
+    return a;
+  }
+  function openKet(blob, key) {
+    if (!blob) return Promise.resolve({ state: "", n: {}, docs: [] });
+    if (!key || !(window.crypto && crypto.subtle)) return Promise.resolve({ state: "need", n: {}, docs: [] });
+    var a = unb64(blob);
+    return crypto.subtle.importKey("raw", unb64(key), "AES-GCM", false, ["decrypt"]).then(function (k) {
+      return crypto.subtle.decrypt({ name: "AES-GCM", iv: a.slice(0, 12) }, k, a.slice(12));
+    }).then(function (b) {
+      var o = JSON.parse(new TextDecoder().decode(b));
+      return { state: "ok", n: o.n || {}, docs: o.docs || [] };
+    }).catch(function () { return { state: "need", n: {}, docs: [] }; });
+  }
+  function reveal(s) {      // ma -> so that
+    return String(s == null ? "" : s).replace(LOCK_RE, function (m, c) {
+      c = c.replace(/\\/g, "");
+      return Object.prototype.hasOwnProperty.call(ket.n, c) ? ket.n[c] : "🔒";
+    });
+  }
+  function conceal(s) {     // cau hoi co so that -> doi thanh ma truoc khi gui di
+    Object.keys(ket.n).sort(function (a, b) { return ket.n[b].length - ket.n[a].length; }).forEach(function (c) {
+      if (ket.n[c].length >= 4) s = s.split(ket.n[c]).join("[" + c + "]");
+    });
+    return s;
+  }
+  function ketBar() {
+    return ketState !== "need" ? "" : '<div class="card ketbar"><p><b>🔒 Số giấy tờ và mật khẩu đang khóa.</b> Làm một lần: trên máy tính mở trang nạp → tab <b>Điện thoại</b> → quét lại mã QR bằng camera, hoặc chép link rồi dán vào đây.</p>' +
+      '<button class="btn dark" type="button" data-pair>Dán link</button></div>';
+  }
+  document.addEventListener("click", function (e) {
+    if (e.target.closest && e.target.closest("[data-pair]")) { $("#pairhead").textContent = "Mở khóa số giấy tờ, mật khẩu"; go("pair"); }
+  });
+  var raw = store("ebrain-index") || { updated: "", items: [] };    // ban luu tren may: van con khoa
+  var index = { updated: raw.updated, items: [] }, indexTurn = 0;
+  function useIndex(r) {
+    var turn = ++indexTurn;
+    raw = r;
+    return openKet(r.ket, cfg && cfg.v).then(function (o) {
+      if (turn !== indexTurn) return;        // da co muc luc moi hon
+      ket = o; ketState = o.state;
+      var items = (r.items || []).map(function (it) {
+        var c = {}; for (var x in it) c[x] = it[x];
+        c.title = reveal(it.title); c.statement = reveal(it.statement); c.note = reveal(it.note);
+        c.topics = (it.topics || []).map(reveal);
+        return c;
+      });
+      o.docs.forEach(function (d) {
+        items.push({ id: d.id, title: d.title, statement: d.text, date: d.date, locked: true, own: true, label: "known", topics: [], cats: ["Không gửi AI"] });
+      });
+      index = { updated: r.updated, items: items };
+      prepIndex(); renderHome();
+    });
+  }
   function loadIndex() {
     if (!cfg) return Promise.resolve();
-    return api("phone_index", { since: index.updated || "" }).then(function (d) {
+    return api("phone_index", { since: raw.updated || "" }).then(function (d) {
       if (d.same || !d.data) return;
-      var parsed = JSON.parse(d.data);
-      index = { updated: d.updated, items: parsed.items || [] };
-      store("ebrain-index", index);
-      prepIndex(); renderHome();
+      var parsed = JSON.parse(d.data), r = { updated: d.updated, items: parsed.items || [], ket: parsed.ket || "" };
+      store("ebrain-index", r);
+      return useIndex(r);
     }).catch(function () {});
   }
   function fold(s) { return String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d"); }
@@ -574,11 +637,13 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   function toks(s) { return tkWords(s).map(function (w) { return w[1]; }); }
   function prepIndex() {
     index.preps = index.items.map(function (it) {
-      return tkPrep(it.title, [it.statement].concat(it.topics || [], it.cats || []).join(" "), "");
+      return it.locked ? tkPrep(it.title, "", it.statement)
+        : tkPrep(it.title, [it.statement].concat(it.topics || [], it.cats || []).join(" "), "");
     });
   }
   prepIndex();
   function tagFor(it) {
+    if (it.locked) return '<span class="tag priv">Không gửi AI</span>';
     if (it.own && it.label === "known") return '<span class="tag known">Bạn ghi</span>';
     if (it.private) return '<span class="tag priv">Riêng tư</span>';
     return it.label === "known" ? '<span class="tag known">Đã kiểm chứng</span>' : '<span class="tag">Chưa kiểm chứng</span>';
@@ -594,7 +659,8 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     $("#s-pend-l").textContent = q.length ? "chờ gửi (chưa có mạng)" : "chờ máy tính nhận";
     $("#s-kn").textContent = index.items.length;
     $("#s-kn-l").textContent = index.updated ? "trong kho · cập nhật " + hm(new Date(index.updated)) : "ghi chú trong kho";
-    var news = index.items.slice(0, 5);
+    $("#h-ket").innerHTML = ketBar();
+    var news = index.items.filter(function (it) { return !it.locked; }).slice(0, 5);
     $("#h-new").innerHTML = news.length ? news.map(function (it, i) {
       return '<li class="tap" data-i="' + i + '"><span class="t"><b>' + esc(it.title) + '</b><small>' + esc(it.date) + (catOf(it) ? " · " + esc(catOf(it)) : "") + '</small></span>' + tagFor(it) + '</li>';
     }).join("") : '<li class="empty">' + (scriptVersion && scriptVersion < 4 ? "Cần cập nhật script trên máy tính để xem kho từ điện thoại." : "Chưa có mục lục – mở lại khi có mạng.") + '</li>';
@@ -606,7 +672,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   }
   $("#h-mic").onclick = function () { go("nap"); startMic(); };
   $("#h-search").onclick = function () { go("hoi"); };
-  $("#h-more").onclick = function (e) { e.preventDefault(); go("hoi"); renderList(index.items.slice(0, 30), "Mới nhất trong kho"); };
+  $("#h-more").onclick = function (e) { e.preventDefault(); go("hoi"); renderList(index.items.filter(function (it) { return !it.locked; }).slice(0, 30), "Mới nhất trong kho"); };
   $("#h-type").onclick = function () { go("nap"); setTimeout(function () { text.focus(); }, 50); };
   $("#h-file").onclick = function () { go("nap"); $("#fileinput").click(); };
   $("#h-paste").onclick = function () {
@@ -619,7 +685,8 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
 
   // ---------- chi tiet ----------
   function openItem(it) {
-    $("#sheet-panel").innerHTML = '<div class="grab"></div>' + tagFor(it) + '<h3>' + esc(it.title) + '</h3><p>' + esc(it.statement) + '</p>' +
+    $("#sheet-panel").innerHTML = '<div class="grab"></div>' + tagFor(it) + '<h3>' + esc(it.title) + '</h3><p class="full">' + esc(it.statement) + '</p>' +
+      (it.locked ? '<p class="hint">AI không đọc ghi chú này. Trên Drive chỉ có bản đã khóa.</p>' : "") +
       (it.note ? '<p class="hint">' + esc(it.note) + '</p>' : "") +
       '<p class="hint">' + esc(it.date) + (it.cats && it.cats.length ? " · Chủ đề: " + esc(it.cats.join(", ")) : "") + '</p>' +
       (it.topics && it.topics.length ? '<p class="hint">Từ khóa: ' + esc(it.topics.join(", ")) + '</p>' : "") +
@@ -700,7 +767,16 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     var send = scriptVersion && scriptVersion < 8 && F.fixed !== q ? q + " (" + F.fixed + ")" : q;
     // cau hoi -> hoi AI luon, ke ca khi muc luc tren may chua thay: ghi chu vua gui co the con nam tren Drive
     if ((isQuestion(q) || F.look) && navigator.onLine !== false && !(scriptVersion && scriptVersion < 4)) {
+      var safe = hits.slice(0, 3).filter(function (it) { return it.locked; });      // Khong gui AI: hien thang, AI khong biet den
       renderList(hits, F.look ? "Tất cả " + hits.length + " ghi chú có nhắc tới “" + F.look + "”" : "Xem " + hits.length + " ghi chú liên quan", true, !!F.look);
+      if (safe.length) {
+        var box = document.createElement("div");
+        box.id = "safe";
+        box.innerHTML = safe.map(function (it) {
+          return '<div class="card answer">' + tagFor(it) + '<h4 style="margin-top:8px">' + esc(it.title) + '</h4><p class="full" style="margin:0">' + esc(it.statement) + '</p></div>';
+        }).join("");
+        $("#hoi-body").insertBefore(box, $("#answer"));
+      }
       askAI(q, null, send);
       return;
     }
@@ -717,7 +793,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     btn = btn || {};      // hoi thang tu o Hoi: khong co nut
     btn.disabled = true;
     $("#answer").innerHTML = '<div class="card answer"><div class="busy">Đang đọc ghi chú và trả lời…</div></div>';
-    api("phone_ask", { q: send || q }).then(function (d) {
+    api("phone_ask", { q: conceal(send || q) }).then(function (d) {
       if (d.answer) {   // script ban 5 (J63): Google tra loi ngay, khong can may tinh
         if (q === lastQ) { btn.disabled = false; showAnswer(JSON.parse(d.answer)); }
         return;
@@ -741,13 +817,15 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   function showAnswer(a) {
     if (!$("#answer")) return;      // da chuyen sang man khac
     if (!a.ok) { $("#answer").innerHTML = '<div class="card answer"><p style="color:var(--err)">' + esc(a.error) + '</p></div>'; return; }
+    if (!(a.points || []).length && $("#safe")) { $("#answer").innerHTML = ""; return; }   // cau tra loi la ghi chu o tren
     var LBL = { known: "Có trong kho", unverified: "Chưa kiểm chứng", inference: "Suy luận", disputed: "Mâu thuẫn", expired: "Hết hiệu lực" };
     $("#answer").innerHTML = '<div class="card answer"><h4>Trả lời</h4>' +
       (a.points || []).map(function (p) {
-        return '<div class="pt"><span class="tag' + (p.label === "known" ? " known" : "") + '">' + esc(LBL[p.label] || p.label) + '</span> ' + esc(p.text) +
-          '<small>' + ((p.sources || []).map(function (s) { return "↗ " + esc(s.title); }).join(" · ") || "không có nguồn") + '</small></div>';
+        return '<div class="pt"><span class="tag' + (p.label === "known" ? " known" : "") + '">' + esc(LBL[p.label] || p.label) + '</span> <span class="full">' + esc(reveal(p.text)) + '</span>' +
+          '<small>' + ((p.sources || []).map(function (s) { return "↗ " + esc(reveal(s.title)); }).join(" · ") || "không có nguồn") + '</small></div>';
       }).join("") +
-      (a.unknowns || []).map(function (u) { return '<div class="pt"><span class="tag" style="background:var(--err-t);color:var(--err)">Chưa có</span> ' + esc(u) + '</div>'; }).join("") + '</div>';
+      (a.unknowns || []).map(function (u) { return '<div class="pt"><span class="tag" style="background:var(--err-t);color:var(--err)">Chưa có</span> ' + esc(reveal(u)) + '</div>'; }).join("") + '</div>';
+    if (/🔒/.test($("#answer").textContent)) $("#answer").insertAdjacentHTML("beforeend", ketBar());
     var rel = $(".related"); if (rel && !(a.points || []).length) rel.open = true;   // AI khong tra loi duoc -> mo ghi chu cho xem
   }
 
@@ -851,7 +929,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   function findSimilarLocal(t, title) {
     var best = null;
     index.items.forEach(function (it) {
-      if (it.pending) return;        // chua thanh Knowledge: chua co gi de thay
+      if (it.pending || it.locked) return;        // chua thanh Knowledge: chua co gi de thay
       var s = Math.max(title ? jac(title, it.title) : 0, jac(title + " " + t, it.title + " " + (it.statement || "")));
       if (s >= 0.55 && (!best || s > best.s)) best = { id: it.id || it.title, title: it.title, s: s };
     });
@@ -1049,7 +1127,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   document.addEventListener("visibilitychange", function () { if (!document.hidden) checkUpdate(); });
   checkUpdate();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
-  refresh(); go(cfg ? "home" : "pair"); if (cfg) syncAll();
+  refresh(); go(cfg ? "home" : "pair"); if (cfg) useIndex(raw).then(syncAll);
 })();
 </script>
 </body>
