@@ -1,7 +1,7 @@
 // OPS eBrain – service worker: mo app duoc khi mat song (giao dien luu san). Ghi chu cho gui nam trong localStorage.
 // Co mang: LUON hoi lai GitHub (cache: "no-cache") -> ban sua moi co ngay, khong doi bo nho dem 10 phut cua Pages.
-const CACHE = "ebrain-v18";
-const SHELL = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
+const CACHE = "ebrain-v19";
+const SHELL = ["./", "index.html", "docfile.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" }))))

@@ -43,7 +43,7 @@ h2 a { margin-left: auto; color: var(--navy2); text-transform: none; letter-spac
 .tag { display: inline-block; font-size: 10.5px; font-weight: 700; padding: 2px 9px; border-radius: 999px; text-transform: uppercase; letter-spacing: .04em; background: var(--amber-t); color: var(--amber-ink); }
 .tag.known { background: var(--cyan-t); color: var(--cyan-ink); }
 .tag.priv { background: var(--navy); color: var(--gold); }
-#msg { display: none; margin: 12px 0 0; padding: 12px 16px; border-radius: 16px; font-size: 15px; }
+#msg { display: none; position: fixed; z-index: 15; left: 50%; top: 62px; transform: translateX(-50%); width: min(calc(100% - 32px), 560px); box-sizing: border-box; padding: 12px 16px; border-radius: 16px; font-size: 15px; box-shadow: 0 10px 30px rgba(15,26,58,.22); }
 #msg.ok { display: block; background: var(--gold-t); color: var(--navy); }
 #msg.err { display: block; background: var(--err-t); color: var(--err); }
 
@@ -94,6 +94,7 @@ textarea::placeholder, input::placeholder { color: var(--grey); }
 .cats button { border: 0; background: var(--cyan-t); color: var(--navy); border-radius: 999px; padding: 8px 14px; font: inherit; font-size: 14px; font-weight: 500; min-height: 40px; }
 .cats button b { color: var(--navy2); margin-left: 4px; }
 .chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip small { display: block; font-size: 12px; font-weight: 400; color: var(--grey); overflow: hidden; text-overflow: ellipsis; }
 .chip button { border: 0; background: none; font-size: 20px; line-height: 1; color: var(--grey); min-width: 28px; min-height: 28px; }
 .tool { border: 1px solid var(--line); background: var(--card); color: var(--navy); border-radius: 999px; min-height: 44px; padding: 0 16px; font-weight: 600; font-size: 15px; }
 .extra { display: none; padding: 0 12px 12px; gap: 8px; flex-direction: column; }
@@ -243,6 +244,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       <div id="interim"></div>
       <div class="row">
         <span id="files"></span>
+        <p class="hint" id="scanhint" hidden></p>
         <button class="tool" id="cam" type="button">📷 Chụp ảnh</button>
         <button class="tool" id="attach" type="button">＋ File</button>
         <button class="tool" id="more" type="button">Tiêu đề / ghi chú</button>
@@ -293,12 +295,13 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   <button data-v="hoi" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><span>Hỏi</span></button>
 </nav>
 
+<script src="docfile.js"></script>
 <script>
 (function () {
   "use strict";
   var $ = function (s) { return document.querySelector(s); };
   var text = $("#text"), msg = $("#msg"), buttons = [].slice.call(document.querySelectorAll(".perm"));
-  var MIN = 10, MAXB = 15 * 1024 * 1024;
+  var MIN = 10, MAXB = 15 * 1024 * 1024, SCAN_MAX = 64;
   var files = [], busy = false, scriptVersion = 0;
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function isUrl(s) { return /^https?:\/\/\S+$/i.test(s.trim()); }
@@ -317,12 +320,12 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   var cfg = store("ebrain-cfg");
   var fromHash = parsePair(location.hash);
   function adopt(c) {      // quet lai ma QR: giu khoa rieng cua thiet bi nay, nhan chia moi
-    if (cfg && cfg.d && cfg.u === c.u) c.d = cfg.d;
+    if (cfg && cfg.d && cfg.u === c.u) { c.d = cfg.d; c.s = cfg.s; }
     cfg = c; linking = null; store("ebrain-cfg", cfg);
   }
   var linking = null;
   if (fromHash) { adopt(fromHash); history.replaceState(null, "", location.pathname); }
-  if (cfg && cfg.d) scriptVersion = 11;
+  if (cfg && cfg.d) scriptVersion = cfg.s || 11;
   $("#pairbtn").onclick = function () {
     var c = parsePair($("#pairlink").value);
     if (!c) { alert("Link không đúng. Sao chép lại link trong tab Điện thoại trên máy tính."); return; }
@@ -392,10 +395,11 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       return check(d);
     });
   }
+  function knowVersion(v) { scriptVersion = v || 3; if (cfg && cfg.d && cfg.s !== scriptVersion) { cfg.s = scriptVersion; store("ebrain-cfg", cfg); } }
   function wipe(head) {      // bi ngat: xoa moi thu cua eBrain tren trinh duyet nay
     try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf("ebrain-") === 0) localStorage.removeItem(k); }); } catch (e) {}
     cfg = null; linking = null; pend = {}; notes = {}; pendingN = 0; lastQ = ""; files = []; text.value = "";
-    $("#hoi-body").innerHTML = ""; $("#q").value = ""; closeSheet(true); $("#pairhead").textContent = head;
+    sortOff = ""; $("#hoi-body").innerHTML = ""; $("#q").value = ""; closeSheet(true); $("#pairhead").textContent = head;
     useIndex({ updated: "", items: [] });
     go("pair"); setSync(false, "Chưa kết nối");
   }
@@ -423,13 +427,50 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   function refreshPending() {
     if (!cfg) return Promise.resolve();
     return api("phone_pending", {}).then(function (d) {
-      pendingN = d.pending; scriptVersion = d.version || 3;
+      pendingN = d.pending; knowVersion(d.version);
       if (scriptVersion >= 11 && cfg && !cfg.d) linking = null;      // script vua duoc cap nhat: lan goi sau se dang ky thiet bi
       setSync(true, "Đã kết nối"); renderHome();
     }).catch(function () { setSync(false, "Mất mạng"); renderHome(); });
   }
   function sendItem(it) {
-    return link().then(function () { return scriptVersion >= 11 ? sealItem(it) : it; }).then(function (o) { return api("phone_save", { item: o }); });
+    return link().then(function () { return fill(it); }).then(function (x) { return scriptVersion >= 11 ? sealItem(x) : bare(x); }).then(function (o) { return api("phone_save", { item: o }); });
+  }
+  function bare(it) { var o = {}; for (var k in it) if (k !== "doc") o[k] = it[k]; return o; }
+  function stem(name) { return String(name || "").replace(/\.\w+$/, ""); }
+  // Ban 12 (J80): .txt / .md gui nhu ghi chu; link: Google tai trang, may nay tach bai viet. Khong lay duoc bai -> gui link, may tinh lay nhu truoc.
+  function fill(it) {
+    var o = {}, k;
+    if (scriptVersion < 12) return Promise.resolve(it);
+    if (it.doc && it.doc.plain) {
+      for (k in it) if (!/^(doc|file_name|file_b64)$/.test(k)) o[k] = it[k];
+      o.title = it.title || stem(it.file_name); o.text = it.doc.text;
+      return Promise.resolve(o);
+    }
+    if (it.perm === "local" || it.edit || it.base || it.file_b64 || !window.DocFile || !isUrl(it.text || "")) return Promise.resolve(it);
+    var url = it.text.trim();
+    return api("phone_fetch", { url: url }).then(function (d) {
+      var a = DocFile.article(d.html);
+      if (a.text.replace(/\s/g, "").length < 200) return it;
+      for (k in it) o[k] = it[k];
+      o.url = url; o.text = a.text; o.title = it.title || a.title; o.author = a.author; o.published = a.published;
+      return o;
+    }).catch(function (e) { if (navigator.onLine === false || e instanceof TypeError) throw e; return it; });
+  }
+  // Google phan loai ghi chu vua gui, doc PDF scan (J80). Moi lan goi 1 luot; goi tiep toi khi het viec.
+  var sorting = false, sortOff = "", offAt = 0;
+  function sortAll() {
+    if (sorting || scriptVersion < 12 || !cfg || navigator.onLine === false) return;
+    sorting = true;
+    var turns = 0;
+    (function step() {
+      return api("phone_sort", {}).then(function (d) {
+        var was = sortOff;
+        sortOff = d.off || ""; offAt = Date.now();
+        if (d.did || was !== sortOff) loadIndex(true);
+        if (sortOff || !d.left || ++turns > 60) return;
+        return new Promise(function (ok) { setTimeout(ok, d.did ? 0 : 6000); }).then(step);
+      });
+    })().catch(function () {}).then(function () { sorting = false; });
   }
   addEventListener("online", function () { flush(); loadIndex(); });
   document.addEventListener("visibilitychange", function () { if (!document.hidden && cfg) { flush(); loadIndex(); } });
@@ -552,13 +593,28 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       var e = new Error("Chưa có chìa khóa đúng nên chưa gửi được. Trên máy tính mở tab Điện thoại, quét lại mã QR rồi thử lại. Ghi chú vẫn giữ trong máy này."); e.need = true;
       return Promise.reject(e);
     }
-    ["title", "text", "note"].forEach(function (f) { if (it.perm === "local") x[f] = it[f] || ""; else out[f] = hideText(it[f], found); });
+    var local = it.perm === "local", d = scriptVersion >= 12 && it.file_b64 && it.doc || {}, name = stem(it.file_name);
+    ["title", "text", "note"].forEach(function (f) { if (local) x[f] = it[f] || ""; else out[f] = hideText(it[f], found); });
+    if (it.url) { out.url = hideText(it.url, found); x.author = it.author || ""; x.published = it.published || ""; }
     if (it.file_b64) {
-      if (it.perm !== "local" && /\.(jpe?g|png|webp)$/i.test(it.file_name)) { out.file_name = it.file_name; out.file_b64 = it.file_b64; }
-      else { x.file_name = it.file_name; job = seal(unb64(it.file_b64), "file:" + it.qid); }
+      if (!local && /\.(jpe?g|png|webp)$/i.test(it.file_name)) { out.file_name = it.file_name; out.file_b64 = it.file_b64; }
+      else {
+        x.file_name = it.file_name;
+        if (!local && d.scan) { out.file_name = hideText(name, found) + ".pdf"; out.file_b64 = it.file_b64; out.scan = d.scan; out.fname = hideText(name, found); }     // PDF chi co hinh: AI phai thay file moi doc duoc
+        else job = seal(unb64(it.file_b64), "file:" + it.qid);
+      }
+      if (d.text && !d.scan) {      // chu trong file, may nay da doc: ban day du khoa lai; AI chi nhan ban da thay so bang ma, cat phan nhu may tinh
+        var whole = "# " + name + "\n\n" + d.text + "\n", parts = local ? [] : whole.length > 50000 ? DocFile.split(whole, 12000) : [whole];
+        if (parts.length && parts.length <= 70) { out.doc = parts.map(function (p) { return hideText(p, found); }); out.fname = hideText(name, found); }
+        else x.excerpt = d.text.slice(0, 20000);
+        x.full = "1";
+      }
     }
     return job.then(function (f) {
       if (f) out.lockfile = f;
+      return x.full ? seal(new TextEncoder().encode(d.text), "doc:" + it.qid) : "";
+    }).then(function (f) {
+      if (f) out.lockdoc = f;
       return seal(new TextEncoder().encode(JSON.stringify({ x: x, n: found })), "inbox:" + it.qid);
     }).then(function (l) { out.lock = l; return out; });
   }
@@ -597,14 +653,24 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       });
     });
   }
-  function freshItem(g) {
+  function freshItems(g) {      // 1 muc vua gui -> 1 ghi chu; file dai Google da phan loai -> moi phan 1 ghi chu
     function f(k) { return reveal(g.x[k] || g.p[k] || ""); }
-    var p = g.p, t = f("text"), file = g.x.file_name || p.file_name || p.file || "", d = new Date(p.created || +String(p.qid).split("-")[0] || Date.now());
-    return { id: "moi-" + p.qid, qid: p.qid, title: f("title") || t.split("\n")[0].slice(0, 80) || (file ? "📎 " + file : "Ghi chú mới"),
-      statement: [t, reveal(p.ocr || "")].filter(Boolean).join("\n\n"), date: d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()),
-      note: g.wait ? "Chưa có mạng – sẽ tự gửi khi có mạng." : "Vừa gửi, máy tính chưa nhận.",
-      locked: p.perm === "local", private: p.perm === "private", own: true, pending: true, label: "known", topics: [], cats: p.perm === "local" ? ["Không gửi AI"] : [],
-      fresh: { title: f("title"), text: t, note: f("note"), perm: p.perm, edit: p.edit || "", base: p.base || "", file: file } };
+    var p = g.p, file = g.x.file_name || p.file_name || p.file || "", d = new Date(p.created || +String(p.qid).split("-")[0] || Date.now()), local = p.perm === "local";
+    var doc = !!(file && !p.img && !/\.(jpe?g|png|webp)$/i.test(file)), t = (doc && p.doc ? String(p.doc.text || "").slice(0, 20000) : "") || f("text") || f("excerpt"), sort = local ? {} : p.sort || {};
+    var state = g.wait ? "Chưa có mạng – sẽ tự gửi khi có mạng." : p.todo ? (sortOff === "cap" ? "Đã hết mức chi AI cho hôm nay. Máy tính sẽ phân loại sau." : sortOff ? "Vừa gửi, máy tính chưa nhận." : "AI đang " + (p.scan && !t ? "đọc bản scan" : "phân loại") + "…")
+      : sort[1] ? "AI đã phân loại. Máy tính sẽ nhận khi bật." : "Vừa gửi, máy tính chưa nhận.";
+    var keys = Object.keys(sort).filter(function (i) { return p.n > 1; });
+    return (keys.length ? keys : ["1"]).map(function (i) {
+      var s = sort[i] || {}, mine = f("title"), part = p.n > 1 && keys.length ? " (phần " + i + "/" + p.n + ")" : "";
+      var title = (mine && part ? mine + part : mine) || reveal(s.t || "") || (doc ? "📎 " + stem(file) + part : t.split("\n")[0].slice(0, 80) || (file ? "📎 " + file : "Ghi chú mới"));
+      return { id: "moi-" + p.qid + (part ? "-" + i : ""), qid: p.qid, title: title,
+        statement: (doc || p.url) && s.s ? reveal(s.s) : [t, reveal(p.ocr || "")].filter(Boolean).join("\n\n"),
+        date: d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()), note: state, url: p.url ? f("url") : "",
+        locked: local, private: p.perm === "private", own: !(doc || p.url), pending: true, label: doc || p.url ? "unverified" : "known",
+        topics: (s.k || []).map(reveal), cats: local ? ["Không gửi AI"] : s.c || [],
+        fresh: { title: f("title"), text: t, note: f("note"), perm: p.perm, edit: p.edit || "", base: p.base || "", file: file, url: p.url || "", img: !!(p.img || /\.(jpe?g|png|webp)$/i.test(file)),
+                 name: g.wait || !p.u ? "" : p.name, full: !!g.x.full } };
+    });
   }
   function useIndex(r) {
     var turn = ++indexTurn;
@@ -614,7 +680,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       var o = two[0], old = {};
       two[1].forEach(function (g) { for (var c in g.n) if (!has(o.n, c)) o.n[c] = g.n[c]; });
       ket = o; ketState = o.state;
-      var fresh = two[1].map(freshItem);
+      var fresh = [].concat.apply([], two[1].map(freshItems));
       fresh.forEach(function (it) { if (it.fresh.edit) old[it.fresh.edit] = 1; if (it.fresh.base) old[it.fresh.base] = 1; });
       var items = (r.items || []).map(function (it) {
         var c = {}; for (var x in it) c[x] = it[x];
@@ -630,9 +696,10 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       prepIndex(); renderHome();
     });
   }
-  function loadIndex() {
+  function loadIndex(quietly) {
     if (!cfg) return Promise.resolve();
-    return api("phone_index", { since: raw.updated || "", have: Object.keys(pend) }).then(function (d) {
+    // ban 12: ten|luc doi -> muc AI vua lam xong duoc gui lai
+    return api("phone_index", { since: raw.updated || "", have: Object.keys(pend).map(function (n) { return scriptVersion >= 12 ? n + "|" + (pend[n].u || 0) : n; }) }).then(function (d) {
       var r = raw;
       if (!d.same && d.data) {
         var parsed = JSON.parse(d.data);
@@ -640,9 +707,10 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
         store("ebrain-index", r); raw = r; notes = {};
       }
       takePend(d.pend);
+      if (d.pend && d.pend.left && quietly !== true && (!sortOff || Date.now() - offAt > 1800000)) sortAll();
     }).catch(function () {}).then(function () { if (cfg && sigNow() !== builtSig) return useIndex(raw); });
   }
-  function sigNow() { return JSON.stringify([raw.updated, cfg && cfg.v, Object.keys(pend).sort(), queue().map(function (q) { return q.qid; })]); }
+  function sigNow() { return JSON.stringify([raw.updated, cfg && cfg.v, sortOff, Object.keys(pend).sort().map(function (n) { return [n, pend[n].u, pend[n].todo]; }), queue().map(function (q) { return q.qid; })]); }
   function fold(s) { return String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d"); }
   // ==== TIM KIEM CHUNG (J70) – giong het trong pwa/index.html va web/apps_script.gs; ban goc: retrieval.search ====
   var TK_VI = " là và của các những trong cho với có không được này đó một thế nào gì về từ đến thì mà sẽ đã đang cũng như để khi tại theo hay hoặc nếu vì bị tôi bạn mình chúng ta người rất quá lại còn nhiều ít điều việc cái kia ấy sao bao giờ ở ra vào lên xuống nên cần phải hơn nhất nhiêu mấy đâu vậy nhỉ hả hãy ".normalize("NFC");
@@ -907,9 +975,31 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     $("#sheet-close").onclick = function () { closeSheet(); };
     if (it.fresh) {
       if (it.fresh.note) $("#s-full").innerHTML = '<h4>Lời ghi kèm</h4><p class="full">' + esc(it.fresh.note) + '</p>';
-      if (it.fresh.file) $("#s-full").innerHTML += '<p class="hint">' + esc(it.fresh.file) + ': xem và sửa được sau khi máy tính nhận.</p>';
+      if (it.fresh.file || it.fresh.url) openFresh(it, turn);
       else if (scriptVersion >= 11) canEdit(it, it.fresh, turn);
     } else if (it.nid && scriptVersion >= 11 && ketState === "ok") fullNote(it, turn);
+  }
+  function openFresh(it, turn) {      // file / anh / bai tu link vua gui, may tinh chua nhan: xem duoc ngay, sua thi doi may tinh nhan
+    var F = it.fresh, box = document.createElement("div"), kind = F.url ? "Bài gốc đã lưu" : "Chữ trong file";
+    $("#s-full").appendChild(box);
+    function words(t) { box.innerHTML = t && squash(t) !== squash(it.statement) ? '<details class="related"' + (it.locked ? " open" : "") + '><summary>' + kind + '</summary><p class="full">' + esc(t) + '</p></details>' : ""; }
+    words(F.text);
+    var tail = document.createElement("p"); tail.className = "hint";
+    tail.textContent = F.file ? F.file + ": sửa được sau khi máy tính nhận." : "Sửa được sau khi máy tính nhận."; $("#s-full").appendChild(tail);
+    if (!F.name || scriptVersion < 12 || !(F.img || F.full)) return;
+    var busyBox = document.createElement("div"); busyBox.className = "busy"; busyBox.textContent = F.img ? "Đang mở ảnh…" : "Đang mở bản đầy đủ…"; $("#s-full").insertBefore(busyBox, tail);
+    api("phone_item", { name: F.name, part: F.img ? "bin" : "doc" }).then(function (d) {
+      if (d.gone) return null;
+      if (!F.img) return d.lockdoc ? unseal(d.lockdoc, "doc:" + it.qid).then(function (b) { return new TextDecoder().decode(b); }) : (d.doc || []).map(reveal).join("\n\n");
+      return d.lockfile ? unseal(d.lockfile, "file:" + it.qid) : d.file_b64 ? unb64(d.file_b64) : null;
+    }).then(function (r) {
+      if (turn !== sheetTurn) return;
+      busyBox.remove();
+      if (!r) return;
+      if (!F.img) { if (it.locked && squash(r).indexOf(squash(it.statement)) === 0) { $("#s-text").textContent = r; box.innerHTML = ""; } else words(r); return; }
+      var img = new Image(), u = URL.createObjectURL(new Blob([r], { type: /png$/i.test(F.file) ? "image/png" : /webp$/i.test(F.file) ? "image/webp" : "image/jpeg" }));
+      shots.push(u); img.className = "shot"; img.alt = "Ảnh trong ghi chú"; img.src = u; $("#s-full").insertBefore(img, $("#s-full").firstChild);
+    }).catch(function (e) { if (turn === sheetTurn) { busyBox.className = "hint"; busyBox.textContent = navigator.onLine === false ? "Cần mạng để mở bản đầy đủ." : "Chưa mở được bản đầy đủ: " + (e.message || "lỗi giải khóa"); } });
   }
   function squash(s) { return String(s || "").replace(/\s+/g, " ").trim(); }
   function fullNote(it, turn) {      // chu day du + anh: tai ban da khoa tu Drive, mo ngay tren may nay
@@ -975,7 +1065,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       dirty = null; closeSheet();
       flush().then(loadIndex).then(function () {
         var wait = queue().some(function (x) { return x.qid === item.qid; });
-        show("ok", wait ? "<b>Đã lưu bản sửa trong máy ✓</b> Sẽ tự gửi khi có mạng." : "<b>Đã lưu bản sửa ✓</b> Máy tính sẽ cập nhật vào kho.");
+        show("ok", wait ? "<b>Đã lưu bản sửa trong máy ✓</b> Sẽ tự gửi khi có mạng." : "<b>Đã lưu bản sửa ✓</b> " + (scriptVersion >= 12 ? "Xem và hỏi lại được ngay." : "Máy tính sẽ cập nhật vào kho."));
         if (current === "hoi" && $("#q").value.trim() && !askTimer) { $("#hoi-body").innerHTML = ""; $("#q").value = ""; renderCats(); }
       });
     };
@@ -1155,9 +1245,17 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     $("#files").innerHTML = files.map(function (f, i) {
       var name = f.isImage ? (n > 1 ? "Ảnh " + (i + 1) : "Ảnh – thêm chú thích ở ô trên nếu muốn") : f.name;
       return '<span class="chip">' + (f.preview ? '<img alt="" src="' + f.preview + '">' : "") +
-        '<span>' + esc(name) + '</span>' +
+        '<span>' + esc(name) + (f.state ? '<small>' + esc(f.state) + '</small>' : "") + '</span>' +
         '<button type="button" data-rm="' + i + '" aria-label="Bỏ">×</button></span>';
     }).join("");
+    scanHint();
+  }
+  function scanHint() {      // PDF chi co hinh: noi truoc AI se thay file va ton bao nhieu
+    var s = files.filter(function (f) { return f.scan; }), n = s.reduce(function (a, f) { return a + Math.min(f.scan, SCAN_MAX); }, 0);
+    $("#scanhint").hidden = !s.length;
+    if (!s.length) return;
+    $("#scanhint").innerHTML = "<b>Bản scan chỉ có hình.</b> " + (scriptVersion >= 12 ? "Chọn <b>Công khai</b> hoặc <b>Riêng tư</b> thì AI đọc cả file, hết khoảng " + n * 25 + " đồng" + (s.some(function (f) { return f.scan > SCAN_MAX; }) ? " (chỉ " + SCAN_MAX + " trang đầu)" : "") + ". " : "") +
+      "Chọn <b>Không gửi AI</b> thì AI không thấy file: gõ vài chữ ở ô trên để sau này tìm lại.";
   }
   text.addEventListener("input", refresh);
   $("#files").addEventListener("click", function (e) {
@@ -1221,12 +1319,37 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       if (isImageFile(f)) imgs.push(f);
       else if (!/\.(docx|doc|pdf|txt|md|xlsx|xls|csv)$/i.test(f.name)) errs.push(esc(f.name) + ": chỉ nhận ảnh, Word (.docx, .doc), Excel (.xlsx, .xls), PDF, CSV, .txt, .md.");
       else if (f.size > MAXB) errs.push(esc(f.name) + ": file quá lớn (tối đa 15 MB).");
-      else files.push(f);
+      else { files.push(f); readDoc(f); }
     });
     if (imgs.length) addImages(imgs);
     refresh();
     if (errs.length) show("err", errs.join("<br>"));
   };
+  // J80: doc chu trong file ngay tren may nay -> khong can may tinh. Khong doc duoc thi gui nguyen file, may tinh doc nhu truoc.
+  function readDoc(f) {
+    if (!window.DocFile) return;
+    f.state = "đang đọc…";
+    f.reading = readBytes(f).then(function (b) {
+      if (/\.(txt|md)$/i.test(f.name)) {
+        var t = "";
+        try { t = new TextDecoder("utf-8", { fatal: true }).decode(b); } catch (e) {}
+        f.state = "";
+        if (t.trim() && t.length <= 150000 && t.indexOf("\u0000") < 0) f.doc = { text: t.replace(/^\ufeff/, ""), plain: 1 };
+        return;
+      }
+      return DocFile.read(b, f.name, function (i, n) { if (n > 20 && i % 10 === 0) { f.state = "đang đọc trang " + i + "/" + n + "…"; refresh(); } }).then(function (d) {
+        if (d.scan) {
+          f.doc = { scan: d.scan, text: "" }; f.scan = d.scan; f.state = "bản scan, " + d.scan + " trang";
+        } else if (d.text.replace(/\s/g, "").length < MIN) f.state = "không thấy chữ trong file";
+        else { f.doc = { text: d.text.trim(), scan: 0 }; f.state = "đã đọc được chữ"; }
+      });
+    }).catch(function (e) {
+      f.state = e && /encrypted/.test(e.code || "") ? "file có mật khẩu, chỉ lưu file" : "máy tính sẽ đọc";
+    }).then(refresh);
+  }
+  function readBytes(f) {
+    return new Promise(function (ok, bad) { var r = new FileReader(); r.onload = function () { ok(new Uint8Array(r.result)); }; r.onerror = bad; r.readAsArrayBuffer(f); });
+  }
   buttons.forEach(function (b) {
     b.addEventListener("touchstart", function () {
       $("#warn").innerHTML = (lockReady() ? "Ghi chú và ảnh được <b>khóa ngay trên máy này</b> trước khi gửi, Google không đọc được." :
@@ -1306,12 +1429,13 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     busy = true; refresh();
     var baseTitle = $("#title").value.trim(), baseNote = $("#note").value.trim();
     var toSend = files.slice(), single = toSend.length === 1;
-    var hasImg = toSend.some(function (f) { return f.isImage; });
+    // anh va PDF scan: chu o o tren la chu thich cua no
+    var hasImg = toSend.some(function (f) { return f.isImage || f.scan; });
     var allImg = toSend.length > 0 && toSend.every(function (f) { return f.isImage; });
     // moi file = 1 muc rieng; chu thich o o tren di kem tung anh (nen chu ngan van gui duoc)
     var items = toSend.map(function (f, i) {
       var it = { qid: Date.now() + "-" + i + "-" + Math.random().toString(36).slice(2, 8),
-                 perm: perm, text: f.isImage ? t : "", note: baseNote };
+                 perm: perm, text: f.isImage ? t : "", note: f.scan ? [t, baseNote].filter(Boolean).join("\n\n") : baseNote };
       if (single) it.title = baseTitle;
       if (f.codes && f.codes.length) it.note = (it.note ? it.note + "\n" : "") + "Mã vạch/QR (điện thoại đọc): " + f.codes.join(", ");
       var cap = (it.text || "").split("\n")[0];
@@ -1331,15 +1455,16 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     function sendFile(i) {
       if (i >= items.length) return Promise.resolve();
       var it = items[i], f = it._file, lbl = it._label; delete it._file; delete it._label;
-      show("ok", items.length > 1 ? "Đang gửi ảnh " + (i + 1) + "/" + items.length + "…" : (f.isImage ? "Đang gửi ảnh…" : "Đang gửi file…"));
-      return readB64(f).then(function (b64) {
+      show("ok", items.length > 1 ? "Đang gửi " + (i + 1) + "/" + items.length + "…" : (f.isImage ? "Đang gửi ảnh…" : "Đang gửi file…"));
+      return (f.reading || Promise.resolve()).then(function () { return readB64(f); }).then(function (b64) {
         it.file_name = f.name; it.file_b64 = b64;
+        if (f.doc) it.doc = f.doc;
         return sendItem(it);
       }).then(function () {
         remember(it.qid, lbl, perm, true); okN++;
       }).catch(function (e) {
         // mat song: giu anh/file nho trong may, tu gui khi co mang (khong mat anh vua chup)
-        if (it.file_b64 && it.file_b64.length < 3000000) {
+        if (it.file_b64 && it.file_b64.length + (it.doc ? String(it.doc.text).length : 0) < 3000000) {
           try { var q = queue(); q.push(it); localStorage.setItem("ebrain-queue", JSON.stringify(q)); remember(it.qid, lbl, perm, false); queuedN++; return; } catch (x) {}
         }
         failed.push(f); errs.push(esc(f.name) + ": " + esc(e.message || e));
@@ -1350,6 +1475,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       if (!textItem) return;
       var q = queue(); q.push(textItem); store("ebrain-queue", q);
       remember(textItem.qid, textItem._label, perm, false);
+      if (isUrl(t) && perm !== "local" && scriptVersion >= 12) show("ok", "Đang lấy bài từ link…");
       return flush().then(function () {
         if (queue().some(function (x) { return x.qid === textItem.qid; })) queuedN++; else okN++;
       });
@@ -1359,7 +1485,8 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       refreshPending(); loadIndex();
       var parts = [];
       if (okN) parts.push("<b>Đã gửi " + okN + (okN > 1 ? " mục ✓" : " ✓") + "</b> " +
-        (allImg && perm !== "local" ? "Máy tính sẽ cho AI chép chữ trong ảnh rồi đưa vào kho." : "Máy tính sẽ nhận trong vài phút."));
+        (scriptVersion >= 12 ? (perm === "local" ? "Đã khóa. Xem và hỏi lại được ngay." : "AI đang phân loại. Xem và hỏi lại được ngay.")
+          : allImg && perm !== "local" ? "Máy tính sẽ cho AI chép chữ trong ảnh rồi đưa vào kho." : "Máy tính sẽ nhận trong vài phút."));
       if (queuedN) parts.push("<b>Đã lưu " + queuedN + (queuedN > 1 ? " mục" : "") + " trong máy ✓</b> Chưa có mạng – sẽ tự gửi khi có mạng.");
       if (errs.length) show("err", errs.concat(parts).join("<br>"));
       else if (parts.length) show("ok", parts.join(" "));
