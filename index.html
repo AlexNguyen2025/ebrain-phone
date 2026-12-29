@@ -167,6 +167,7 @@ button:focus-visible, summary:focus-visible { outline: 3px solid #0E6E73; outlin
 .btn.line { background: #fff; border: 1px solid var(--line); color: var(--navy); }
 .dev { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--line); } .dev .t { flex: 1; min-width: 0; }
 .dev b { display: block; color: var(--ink); font-size: 15px; overflow-wrap: anywhere; } .dev small { color: var(--grey); font-size: 13px; }
+.remdel { min-height: 44px; padding: 0 14px; font-size: 13px; flex: none; }
 .dev .btn { min-height: 44px; padding: 0 16px; font-size: 14px; }
 .devlink { display: block; margin: 20px auto 0; min-height: 44px; border: 0; background: none; color: var(--navy2); font-weight: 600; font-size: 14px; text-decoration: underline; }
 #sheet .grab { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: -6px auto 12px; }
@@ -231,6 +232,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     </div>
     <div id="h-ket"></div>
     <div id="h-push"></div>
+    <div id="h-rem"></div>
     <h2>Mới trong kho<a href="#" id="h-more">Xem tất cả</a></h2>
     <div class="card"><ul class="list" id="h-new"></ul></div>
     <h2>Vừa gửi từ điện thoại</h2>
@@ -400,7 +402,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   function wipe(head) {      // bi ngat: xoa moi thu cua eBrain tren trinh duyet nay
     try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf("ebrain-") === 0) localStorage.removeItem(k); }); } catch (e) {}
     pushDrop();
-    cfg = null; linking = null; pend = {}; notes = {}; pendingN = 0; lastQ = ""; files = []; text.value = "";
+    reminds = []; cfg = null; linking = null; pend = {}; notes = {}; pendingN = 0; lastQ = ""; files = []; text.value = "";
     sortOff = ""; $("#hoi-body").innerHTML = ""; $("#q").value = ""; closeSheet(true); $("#pairhead").textContent = head;
     useIndex({ updated: "", items: [] });
     go("pair"); setSync(false, "Chưa kết nối");
@@ -719,7 +721,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
         store("ebrain-index", r); raw = r; notes = {};
       }
       if (d.pend) remindOk = d.pend.remind !== 0;
-      takePend(d.pend);
+      takePend(d.pend); loadReminds();
       var lack = d.pend && d.pend.items.length && d.pend.names.some(function (n) { return !pend[n]; });      // moi lan toi da 30 muc: lay tiep cho du
       if (lack && (more || 0) < 60) { again = true; return loadIndex(quietly, (more || 0) + 1); }
       if (d.pend && d.pend.left && quietly !== true && (!sortOff || Date.now() - offAt > 1800000)) sortAll();
@@ -949,7 +951,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     $("#s-kn").textContent = index.items.length;
     $("#s-kn-l").textContent = index.updated ? "trong kho · cập nhật " + hm(new Date(index.updated)) : "ghi chú trong kho";
     $("#h-ket").innerHTML = ketBar();
-    drawPush();
+    drawPush(); drawReminds();
     $("#h-dev").hidden = scriptVersion < 11;
     var news = index.items.filter(function (it) { return !it.locked; }).slice(0, 5);
     $("#h-new").innerHTML = news.length ? news.map(function (it, i) {
@@ -1238,10 +1240,76 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     var f = " " + fold(q).replace(/[^a-z0-9?]+/g, " ") + " ";
     return /\?\s*$/.test(q) || f.trim().split(" ").length >= 4 || / (gi|nao|bao nhieu|bao gio|khi nao|o dau|tai sao|vi sao|the nao|nhu nao|la ai|ai la|may|khong|chua|duoc khong) /.test(f);
   }
+  // ---------- J85: nho nhac ngay o o Hoi; danh sach Sap nhac ----------
+  var REM_ASK = /(?:^|[^\w])nhac (?:toi|minh|em|anh|chi|tao|to|bo|me|nho|lai|viec|giup|cho|ho|luc|vao|truoc|nhe)(?!\w)|(?:^|[^\w])(?:nho|hay|can|dat|se|cu|thi) nhac(?!\w)|^nhac(?!\w)|(?:^|[^\w])(?:dat|hen) (?:lich|bao thuc|bao) (?:nhac|luc)|bao thuc|(?:^|[^\w])bao (?:toi|minh) (?:luc|truoc|vao)|(?:^|[^\w])remind/;
+  var REM_Q = /\?\s*$|(?:^|[^\w])(?:bao gio|khi nao|may gio|o dau|la gi|nhung gi|viec gi|chuyen gi|nhac gi|gi chua|nao chua|hom qua|co nhac|da nhac)(?!\w)/;
+  var REM_WHEN = /\d|(?:^|[^\w])(?:mai|nay|mot|kia|nua|sang|trua|chieu|dem|khuya|tuan|thang|cn|chu nhat|tet|toi mai)(?!\w)|thu (?:hai|ba|tu|nam|sau|bay)(?!\w)/;
+  var REM_HOW = "Ví dụ: 3h chiều thứ 2 tuần sau nhắc tôi xuất hóa đơn.", reminds = [], remindsAt = 0, remindsSig = "", remindsAll = false;
+  function remFold(s) { return fold(String(s || "").normalize("NFC").toLowerCase().replace(/nhạc/g, "am_nhac")).replace(/\s+/g, " ").trim(); }
+  function remAsks(t) { return scriptVersion >= 16 && t.length <= 1500 && REM_ASK.test(remFold(t)); }
+  function remWhen(t) { var s = t.normalize("NFC").toLowerCase(); return fold(s) === s ? REM_WHEN.test(remFold(t)) : /\d|(?:^|[\s,.;:(])(?:mai|nay|mốt|kia|nữa|sáng|trưa|chiều|tối|đêm|khuya|tuần|tháng|cn|chủ nhật|tết|thứ (?:hai|ba|tư|năm|sáu|bảy|bẩy))(?=$|[\s,.;:!?)])/.test(s); }      // co dau: "Tuấn" khac "tuần"
+  function remindWait(qid, say) {      // cho Google doc xong ghi chu vua gui roi bao ket qua. say(chu, tot)
+    var end = Date.now() + 60000;
+    (function step() {
+      var p = null; Object.keys(pend).forEach(function (n) { if (pend[n].qid === qid) p = pend[n]; });
+      if (p && p.rem) {
+        loadReminds(true);
+        if (p.rem.length && !remindOk) return say("<b>Chưa đặt được nhắc.</b> Google chưa được cấp quyền lịch. Mở eBrain trên máy tính, tab Điện thoại để cấp.", false);
+        if (p.rem.length) return say(p.rem.map(function (x) { return "<b>Đã đặt nhắc ✓</b> " + esc(remindWhen(x)) + ": " + esc(reveal(x.t)); }).join("<br>"), true);
+        return say("<b>Chưa đặt được nhắc.</b> eBrain chưa hiểu ngày giờ, hoặc giờ đó đã qua. Ghi lại rõ hơn. " + REM_HOW, false);
+      }
+      if (Date.now() > end || sortOff) return say("<b>Đã lưu, chưa đặt nhắc xong.</b> eBrain tự làm tiếp, đặt xong sẽ báo qua Zalo hoặc thông báo.", false);
+      api("phone_sort", {}).catch(function () {}).then(function () { return loadIndex(true); }).then(function () { setTimeout(step, 1200); });
+    })();
+  }
+  function remindWhen(x) {
+    var d = new Date(x.d + "T00:00:00"), dm = d.getDate() + "/" + (d.getMonth() + 1), wd = ["Chủ nhật", "thứ Hai", "thứ Ba", "thứ Tư", "thứ Năm", "thứ Sáu", "thứ Bảy"][d.getDay()], h = x.h || (x.k === "viec" || x.r ? "07:30" : "");
+    return (h ? h + " " : "") + (x.k === "nam" ? dm + " hằng năm" : x.r === "ngay" ? "mỗi ngày" : x.r === "tuan" ? wd + " hằng tuần" : x.r === "thang" ? "ngày " + d.getDate() + " hằng tháng" : wd + " " + dm);
+  }
+  function askRemind(q) {
+    function box(h) { $("#hoi-body").innerHTML = '<div class="card answer">' + h + '</div>'; }
+    lastQ = q;
+    if (askTimer) { clearInterval(askTimer); askTimer = null; }
+    if (!remWhen(q)) return box('<b>Bạn muốn nhắc lúc nào?</b><p class="hint">Thêm ngày giờ rồi gửi lại. ' + REM_HOW + '</p>');
+    var it = { qid: Date.now() + "-r-" + Math.random().toString(36).slice(2, 8), perm: "private", text: q, title: "", note: "" }, w = queue();
+    w.push(it); store("ebrain-queue", w); remember(it.qid, q.slice(0, 80), "private", false);
+    box('<div class="busy">Đang đặt nhắc…</div>');
+    flush().then(function () {
+      if (queue().some(function (x) { return x.qid === it.qid; })) return box('<b>Đã lưu trong máy, chưa đặt nhắc.</b><p class="hint">Chưa có mạng. Có mạng, app sẽ gửi rồi mới đặt nhắc được.</p>');
+      remindWait(it.qid, function (h, ok) {
+        if (q !== lastQ) return;
+        box(h + '<p class="hint">Câu này đã được lưu thành ghi chú Riêng tư.</p>');
+        if (ok) { $("#q").value = ""; if (navigator.vibrate) navigator.vibrate(30); }
+      });
+    });
+  }
+  function loadReminds(now) {      // hoi Google khi kho co gi moi, con khong thi 5 phut 1 lan
+    if (scriptVersion < 16 || !cfg) return;
+    var sig = JSON.stringify([raw.updated, Object.keys(pend).map(function (n) { return [n, pend[n].u]; })]);
+    if (!now && sig === remindsSig && Date.now() - remindsAt < 300000) return;
+    remindsSig = sig; remindsAt = Date.now();
+    api("phone_reminds", {}).then(function (d) { reminds = d.items || []; drawReminds(); }).catch(function () { remindsAt = 0; });
+  }
+  function drawReminds() {
+    var el = $("#h-rem"); if (!el) return;
+    var show = remindsAll ? reminds : reminds.slice(0, 3), html = !cfg || scriptVersion < 16 || !reminds.length ? "" : '<h2>Sắp nhắc' + (reminds.length > 3 ? '<a href="#" id="rem-all">' + (remindsAll ? "Thu gọn" : "Xem cả " + reminds.length) + '</a>' : "") + '</h2><div class="card"><ul class="list">' +
+      show.map(function (x) { return '<li><span class="t"><b>' + esc(reveal(x.t)) + '</b><small>' + esc(x.w) + '</small></span><button class="btn line remdel" type="button" data-i="' + esc(x.i) + '" aria-label="Xóa nhắc: ' + esc(reveal(x.t)) + '">Xóa</button></li>'; }).join("") + '</ul></div>';
+    if (el.dataset.h === html) return;
+    el.dataset.h = html; el.innerHTML = html;
+    if ($("#rem-all")) $("#rem-all").onclick = function (e) { e.preventDefault(); remindsAll = !remindsAll; drawReminds(); };
+    [].forEach.call(el.querySelectorAll(".remdel"), function (b) {
+      b.onclick = function () {
+        if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Xóa hẳn?"; setTimeout(function () { if (b.isConnected) { b.dataset.sure = ""; b.textContent = "Xóa"; } }, 4000); return; }
+        b.disabled = true;
+        api("phone_remind_del", { i: b.dataset.i }).then(function (d) { reminds = d.items || []; el.dataset.h = ""; drawReminds(); }).catch(function () { b.disabled = false; b.textContent = "Lỗi, thử lại"; });
+      };
+    });
+  }
   $("#askform").onsubmit = function (e) {
     e.preventDefault();
     var q = $("#q").value.trim(); if (!q) return;
     $("#q").blur();
+    if (remAsks(q) && !REM_Q.test(remFold(q))) return askRemind(q);
     lastQ = q;
     if (askTimer) { clearInterval(askTimer); askTimer = null; }
     var F = tkFind(index.preps, q, 10), hits = F.hits.map(function (i) { return index.items[i]; });
@@ -1565,6 +1633,10 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       if (queuedN) parts.push("<b>Đã lưu " + queuedN + (queuedN > 1 ? " mục" : "") + " trong máy ✓</b> Chưa có mạng – sẽ tự gửi khi có mạng.");
       if (errs.length) show("err", errs.concat(parts).join("<br>"));
       else if (parts.length) show("ok", parts.join(" "));
+      if (textItem && okN && !errs.length && !isUrl(t) && remAsks(t)) {      // J85: co nho nhac thi phai bao ro da dat hay chua
+        if (perm === "local") show("err", "<b>Đã lưu, nhưng không nhắc được.</b> Ghi chú “Không gửi AI” thì AI không đọc, nên eBrain không biết ngày giờ. Muốn được nhắc, gửi bằng “Riêng tư”.");
+        else remindWait(textItem.qid, function (h, ok) { show(ok ? "ok" : "err", h); });
+      }
     });
     p.then(function () { busy = false; refresh(); if (navigator.vibrate) navigator.vibrate(30); });
   }
