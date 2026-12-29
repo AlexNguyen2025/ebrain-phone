@@ -230,6 +230,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       <div class="stat"><b id="s-kn">–</b><span id="s-kn-l">ghi chú trong kho</span></div>
     </div>
     <div id="h-ket"></div>
+    <div id="h-push"></div>
     <h2>Mới trong kho<a href="#" id="h-more">Xem tất cả</a></h2>
     <div class="card"><ul class="list" id="h-new"></ul></div>
     <h2>Vừa gửi từ điện thoại</h2>
@@ -398,6 +399,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   function knowVersion(v) { scriptVersion = v || 3; if (cfg && cfg.d && cfg.s !== scriptVersion) { cfg.s = scriptVersion; store("ebrain-cfg", cfg); } }
   function wipe(head) {      // bi ngat: xoa moi thu cua eBrain tren trinh duyet nay
     try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf("ebrain-") === 0) localStorage.removeItem(k); }); } catch (e) {}
+    pushDrop();
     cfg = null; linking = null; pend = {}; notes = {}; pendingN = 0; lastQ = ""; files = []; text.value = "";
     sortOff = ""; $("#hoi-body").innerHTML = ""; $("#q").value = ""; closeSheet(true); $("#pairhead").textContent = head;
     useIndex({ updated: "", items: [] });
@@ -947,6 +949,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     $("#s-kn").textContent = index.items.length;
     $("#s-kn-l").textContent = index.updated ? "trong kho · cập nhật " + hm(new Date(index.updated)) : "ghi chú trong kho";
     $("#h-ket").innerHTML = ketBar();
+    drawPush();
     $("#h-dev").hidden = scriptVersion < 11;
     var news = index.items.filter(function (it) { return !it.locked; }).slice(0, 5);
     $("#h-new").innerHTML = news.length ? news.map(function (it, i) {
@@ -1091,6 +1094,63 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     shots.splice(0).forEach(function (u) { URL.revokeObjectURL(u); });
     $("#sheet").classList.remove("on");
   }
+  // ---------- thong bao cua chinh app (J84) ----------
+  var CFGBOX = "ebrain-cfg";
+  function pushable() { return scriptVersion >= 15 && !!(cfg && cfg.d) && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window && "caches" in window; }
+  function pushOn() { return !!store("ebrain-push") && window.Notification && Notification.permission === "granted"; }
+  function pushDrop() {      // bi ngat / tat thong bao: go khoa khoi phan chay ngam
+    try { localStorage.removeItem("ebrain-push"); } catch (e) {}
+    if ("caches" in window) caches.delete(CFGBOX);
+    if (!("serviceWorker" in navigator)) return Promise.resolve();
+    return navigator.serviceWorker.getRegistration().then(function (r) { return r && r.pushManager && r.pushManager.getSubscription(); }).then(function (s) { return s && s.unsubscribe(); }).catch(function () {});
+  }
+  function pushStart() {
+    var key, bytes = function (b) { b = atob(b.replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(b, function (c) { return c.charCodeAt(0); }); };
+    return api("push_key", {}).then(function (d) { key = d.key; return navigator.serviceWorker.ready; }).then(function (reg) {
+      return reg.pushManager.getSubscription().then(function (s) { return s && store("ebrain-push") !== key ? s.unsubscribe().then(function () { return null; }) : s; })
+        .then(function (s) { return s || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(key) }); });
+    }).then(function (sub) { return api("push_on", { endpoint: sub.endpoint }).then(function () { store("ebrain-push-at", { e: sub.endpoint, t: Date.now() }); }); })
+      .then(function () { return caches.open(CFGBOX); }).then(function (c) { return c.put("cfg", new Response(JSON.stringify({ u: cfg.u, d: cfg.d }))); })
+      .then(function () { store("ebrain-push", key); });
+  }
+  function pushKeep() {      // trinh duyet co the tu doi dia chi nhan: doi roi, hoac da 7 ngay, thi bao lai cho Google
+    if (!pushable() || !pushOn()) return;
+    return navigator.serviceWorker.ready.then(function (r) { return r.pushManager.getSubscription(); }).then(function (s) {
+      var had = store("ebrain-push-at") || {};
+      if (s && s.endpoint === had.e && Date.now() - had.t < 7 * 864e5) return;
+      return pushStart();
+    }).catch(function () {});
+  }
+  function pushAsk(btn, say) {      // phai goi ngay trong cu bam nut thi trinh duyet moi hoi
+    btn.disabled = true;
+    Notification.requestPermission().then(function (p) {
+      if (p !== "granted") { btn.disabled = false; drawPush(); return; }
+      say("Đang bật…");
+      return pushStart().then(function () { return api("push_test", {}); }).then(function () { drawPush(); show("ok", "<b>Đã bật thông báo ✓</b> Một thông báo thử sẽ hiện sau vài giây."); });
+    }).catch(function (e) { btn.disabled = false; say("Chưa bật được: " + e.message); });
+  }
+  function drawPush() {
+    var el = $("#h-push"); if (!el) return;
+    var old = el.dataset.s, ios = /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone;
+    var s = scriptVersion < 15 || !cfg || pushOn() ? "" : pushable() ? (Notification.permission === "denied" ? "chan" : "moi") : ios ? "ios" : "";
+    if (old === s) return;
+    el.dataset.s = s;
+    el.innerHTML = !s ? "" : '<div class="card" style="padding:16px;margin-top:12px"><b>Nhắc việc bằng thông báo</b><p class="hint" id="push-say" style="margin:6px 0 0">' +
+      (s === "moi" ? "Ghi chú có ngày giờ thì eBrain tự báo trên máy này, kể cả khi không mở app." : s === "chan" ? "Trình duyệt đang chặn thông báo của eBrain. Giữ biểu tượng eBrain → Thông tin ứng dụng → Thông báo → Bật, rồi mở lại app."
+        : "Trên iPhone: bấm Chia sẻ → Thêm vào MH chính, rồi mở eBrain từ biểu tượng đó để bật thông báo.") + '</p>' + (s === "moi" ? '<div class="acts"><button class="btn" type="button" id="push-on">Bật thông báo</button></div>' : "") + '</div>';
+    if (s === "moi") $("#push-on").onclick = function () { pushAsk(this, function (t) { $("#push-say").textContent = t; }); };
+  }
+  function pushRow() {      // trong bang Thiet bi
+    if (!pushable() || !pushOn()) return "";
+    return '<div class="dev"><span class="t"><b>Thông báo nhắc việc</b><small id="push-st">Đang bật trên máy này</small></span><button class="btn line" type="button" id="push-try">Thử</button><button class="btn line" type="button" id="push-no">Tắt</button></div>';
+  }
+  function bindPushRow() {
+    if (!$("#push-try")) return;
+    var say = function (t) { if ($("#push-st")) $("#push-st").textContent = t; };
+    $("#push-try").onclick = function () { say("Đang gửi…"); api("push_test", {}).then(function () { say("Đã gửi, thông báo hiện sau vài giây"); }).catch(function (e) { say(e.message); }); };
+    $("#push-no").onclick = function () { api("push_off", {}).catch(function () {}).then(pushDrop).then(function () { drawPush(); showDevices(); }); };
+  }
+
   // ---------- thiet bi dang ket noi (J79) ----------
   $("#h-dev").onclick = function () { showDevices(); };
   function showDevices() {
@@ -1105,7 +1165,8 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       $("#s-dev").innerHTML = d.devices.map(function (v) {
         var at = new Date(v.seen);
         return '<div class="dev"><span class="t"><b>' + esc(v.name) + '</b><small>' + (v.id === d.me ? "Máy này" : "Dùng gần nhất " + at.toLocaleDateString("vi-VN") + " " + hm(at)) + '</small></span><button class="btn line" type="button" data-off="' + esc(v.id) + '">Ngắt</button></div>';
-      }).join("");
+      }).join("") + pushRow();
+      bindPushRow();
       [].forEach.call(document.querySelectorAll("#s-dev [data-off]"), function (b) {
         b.onclick = function () {
           var me = b.dataset.off === d.me;
@@ -1590,7 +1651,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   document.addEventListener("visibilitychange", function () { if (!document.hidden) checkUpdate(); });
   checkUpdate();
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
-  refresh(); go(cfg ? "home" : "pair"); if (cfg) useIndex(raw).then(syncAll);
+  refresh(); go(cfg ? "home" : "pair"); if (cfg) useIndex(raw).then(syncAll).then(pushKeep);
 })();
 </script>
 </body>

@@ -1,6 +1,6 @@
 // OPS eBrain – service worker: mo app duoc khi mat song (giao dien luu san). Ghi chu cho gui nam trong localStorage.
 // Co mang: LUON hoi lai GitHub (cache: "no-cache") -> ban sua moi co ngay, khong doi bo nho dem 10 phut cua Pages.
-const CACHE = "ebrain-v21";
+const CACHE = "ebrain-v22", CFG = "ebrain-cfg";      // CFG: dia chi + khoa cua may nay, de hoi noi dung nhac khi app dang dong
 const SHELL = ["./", "index.html", "docfile.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
@@ -9,7 +9,7 @@ self.addEventListener("install", (e) => {
 });
 
 self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== CFG).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
@@ -23,4 +23,24 @@ self.addEventListener("fetch", (e) => {
       return r;
     }).catch(() => caches.match(key).then((m) => m || caches.match("index.html")))
   );
+});
+
+// J84: Google gui 1 tieng goi rong (khong co chu nao di qua ben thu ba) -> app tu hoi kho cua ban xem nhac gi roi hien thong bao.
+async function whatToSay() {
+  const hit = await (await caches.open(CFG)).match("cfg");
+  if (!hit) return null;
+  const cfg = await hit.json(), stop = new AbortController(), t = setTimeout(() => stop.abort(), 20000);
+  try {
+    const r = await fetch(cfg.u, { method: "POST", body: JSON.stringify({ phone: cfg.d, action: "push_due" }), redirect: "follow", cache: "no-store", signal: stop.signal });
+    const d = await r.json();
+    return d.ok && d.lines.length ? d : null;
+  } finally { clearTimeout(t); }
+}
+self.addEventListener("push", (e) => {
+  e.waitUntil(whatToSay().catch(() => null).then((d) =>
+    self.registration.showNotification("eBrain nhắc bạn", { body: d ? d.lines.join("\n") : "Có việc cần nhắc. Bấm để mở eBrain.", tag: "ebrain-" + (d ? d.at : "x"), icon: "icon-192.png", lang: "vi" })));
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((l) => (l.length ? l[0].focus() : self.clients.openWindow("./"))));
 });
