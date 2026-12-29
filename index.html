@@ -672,7 +672,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     var p = g.p, file = g.x.file_name || p.file_name || p.file || "", d = new Date(p.created || +String(p.qid).split("-")[0] || Date.now()), local = p.perm === "local";
     var doc = !!(file && !p.img && !/\.(jpe?g|png|webp)$/i.test(file)), t = (doc && p.doc ? String(p.doc.text || "").slice(0, 20000) : "") || f("text") || f("excerpt"), sort = local ? {} : p.sort || {};
     var state = g.wait ? "Chưa có mạng – sẽ tự gửi khi có mạng." : p.todo ? (sortOff === "cap" ? "Đã hết mức chi AI cho hôm nay. Mai app sẽ phân loại tiếp." : sortOff === "ai" ? offWhy + " App sẽ tự phân loại lại sau." : sortOff ? "Đã lưu trên Google Drive của bạn." : "AI đang " + (p.scan && !t ? "đọc bản scan" : "phân loại") + "…")
-      : sort[1] ? "AI đã phân loại. Đã lưu trên Google Drive của bạn." : !local && !p.url && isUrl(f("text")) ? "Chưa lấy được bài từ link này. Mở trang, chép chữ rồi dán vào đây là hỏi được." : "Đã lưu trên Google Drive của bạn.";
+      : sort[1] ? "AI đã phân loại. Đã lưu trên Google Drive của bạn." : p.hold === "nhac" ? "Lời nhờ nhắc. Đã lưu trên Google Drive của bạn." : p.hold === "may" ? "Công khai: máy tính sẽ phân loại miễn phí. Hỏi lại được ngay." : !local && !p.url && isUrl(f("text")) ? "Chưa lấy được bài từ link này. Mở trang, chép chữ rồi dán vào đây là hỏi được." : "Đã lưu trên Google Drive của bạn.";
     var keys = Object.keys(sort).filter(function (i) { return p.n > 1; });
     return (keys.length ? keys : ["1"]).map(function (i) {
       var s = sort[i] || {}, mine = f("title"), part = p.n > 1 && keys.length ? " (phần " + i + "/" + p.n + ")" : "";
@@ -1242,7 +1242,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     return /\?\s*$/.test(q) || f.trim().split(" ").length >= 4 || / (gi|nao|bao nhieu|bao gio|khi nao|o dau|tai sao|vi sao|the nao|nhu nao|la ai|ai la|may|khong|chua|duoc khong) /.test(f);
   }
   // ---------- J85: nho nhac ngay o o Hoi; danh sach Sap nhac ----------
-  var REM_ASK = /(?:^|[^\w])nhac (?:toi|minh|em|anh|chi|tao|to|bo|me|nho|lai|viec|giup|cho|ho|luc|vao|truoc|nhe)(?!\w)|(?:^|[^\w])(?:nho|hay|can|dat|se|cu|thi) nhac(?!\w)|^nhac(?!\w)|(?:^|[^\w])(?:dat|hen) (?:lich|bao thuc|bao) (?:nhac|luc)|bao thuc|(?:^|[^\w])bao (?:toi|minh) (?:luc|truoc|vao)|(?:^|[^\w])remind/;
+  var REM_ASK = /(?:^|[^\w])nhac (?:toi|minh|em|anh|chi|tao|to|bo|me|vo|chong|bac|sep|cu(?! the)|nho|lai|viec|giup|cho|ho|luc|vao|truoc|nhe)(?!\w)|(?:^|[^\w])(?:nho|hay|can|dat|se|cu|thi) nhac(?!\w)|^nhac(?!\w)|(?:^|[^\w])(?:dat|hen) (?:lich|bao thuc|bao) (?:nhac|luc)|bao thuc|(?:^|[^\w])bao (?:toi|minh) (?:luc|truoc|vao)|(?:^|[^\w])remind/;
   var REM_Q = /\?\s*$|(?:^|[^\w])(?:bao gio|khi nao|may gio|o dau|la gi|nhung gi|viec gi|chuyen gi|nhac gi|gi chua|nao chua|hom qua|co nhac|da nhac)(?!\w)/;
   var REM_WHEN = /\d|(?:^|[^\w])(?:mai|nay|mot|kia|nua|sang|trua|chieu|dem|khuya|tuan|thang|cn|chu nhat|tet|toi mai)(?!\w)|thu (?:hai|ba|tu|nam|sau|bay)(?!\w)/;
   var REM_HOW = "Ví dụ: 3h chiều thứ 2 tuần sau nhắc tôi xuất hóa đơn.", reminds = [], todos = [], remindsAt = 0, remindsSig = "", remindsAll = false;
@@ -1640,7 +1640,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       refreshPending(); loadIndex();
       var parts = [];
       if (okN) parts.push("<b>Đã gửi " + okN + (okN > 1 ? " mục ✓" : " ✓") + "</b> " +
-        (scriptVersion >= 12 ? (perm === "local" ? "Đã khóa. Xem và hỏi lại được ngay." : "AI đang phân loại. Xem và hỏi lại được ngay.")
+        (scriptVersion >= 12 ? (perm === "local" ? "Đã khóa. Xem và hỏi lại được ngay." : perm === "public" && scriptVersion >= 18 ? "Xem và hỏi lại được ngay. Máy tính sẽ phân loại miễn phí." : "AI đang phân loại. Xem và hỏi lại được ngay.")
           : allImg && perm !== "local" ? "Máy tính sẽ cho AI chép chữ trong ảnh rồi đưa vào kho." : "Máy tính sẽ nhận trong vài phút."));
       if (queuedN) parts.push("<b>Đã lưu " + queuedN + (queuedN > 1 ? " mục" : "") + " trong máy ✓</b> Chưa có mạng – sẽ tự gửi khi có mạng.");
       if (errs.length) show("err", errs.concat(parts).join("<br>"));
