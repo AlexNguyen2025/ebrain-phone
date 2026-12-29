@@ -226,7 +226,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       <button class="qa" id="h-file" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 12v6M9 15h6"/></svg>Gửi file</button>
     </div>
     <div class="stats">
-      <div class="stat"><b id="s-pend">–</b><span id="s-pend-l">chờ máy tính nhận</span></div>
+      <div class="stat"><b id="s-pend">–</b><span id="s-pend-l">mới, chưa về máy tính</span></div>
       <div class="stat"><b id="s-kn">–</b><span id="s-kn-l">ghi chú trong kho</span></div>
     </div>
     <div id="h-ket"></div>
@@ -457,7 +457,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     }).catch(function (e) { if (navigator.onLine === false || e instanceof TypeError) throw e; return it; });
   }
   // Google phan loai ghi chu vua gui, doc PDF scan (J80). Moi lan goi 1 luot; goi tiep toi khi het viec.
-  var sorting = false, sortOff = "", offAt = 0;
+  var remindOk = true, sorting = false, sortOff = "", offWhy = "", offAt = 0;
   function sortAll() {
     if (sorting || scriptVersion < 12 || !cfg || navigator.onLine === false) return;
     sorting = true;
@@ -465,7 +465,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     (function step() {
       return api("phone_sort", {}).then(function (d) {
         var was = sortOff;
-        sortOff = d.off || ""; offAt = Date.now();
+        sortOff = d.off || ""; offWhy = d.why || ""; offAt = Date.now();
         if (d.did || was !== sortOff) loadIndex(true);
         if (sortOff || !d.left || ++turns > 60) return;
         return new Promise(function (ok) { setTimeout(ok, d.did ? 0 : 6000); }).then(step);
@@ -653,19 +653,28 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       });
     });
   }
+  function remindNote(p) {      // J82: lich Google da rut tu ghi chu vua gui
+    var now = new Date(), soon = (p.rem || []).filter(function (x) { return new Date(x.d + "T" + (x.h || "07:30") + ":00+07:00") > now; });
+    if (!soon.length) return "";
+    if (!remindOk) return " Ghi chú có lịch cần nhắc, nhưng Google chưa được cấp quyền lịch. Mở eBrain trên máy tính, tab Điện thoại để cấp.";
+    return " Đã đặt nhắc trong Google Calendar: " + soon.map(function (x) {
+      var d = new Date(x.d + "T00:00:00");
+      return x.t + " (" + (x.h ? x.h + " " : "") + d.toLocaleDateString("vi-VN", { weekday: "long", day: "numeric", month: "numeric" }) + (x.k === "nam" ? ", hằng năm" : "") + ")";
+    }).join("; ") + ".";
+  }
   function freshItems(g) {      // 1 muc vua gui -> 1 ghi chu; file dai Google da phan loai -> moi phan 1 ghi chu
     function f(k) { return reveal(g.x[k] || g.p[k] || ""); }
     var p = g.p, file = g.x.file_name || p.file_name || p.file || "", d = new Date(p.created || +String(p.qid).split("-")[0] || Date.now()), local = p.perm === "local";
     var doc = !!(file && !p.img && !/\.(jpe?g|png|webp)$/i.test(file)), t = (doc && p.doc ? String(p.doc.text || "").slice(0, 20000) : "") || f("text") || f("excerpt"), sort = local ? {} : p.sort || {};
-    var state = g.wait ? "Chưa có mạng – sẽ tự gửi khi có mạng." : p.todo ? (sortOff === "cap" ? "Đã hết mức chi AI cho hôm nay. Máy tính sẽ phân loại sau." : sortOff ? "Vừa gửi, máy tính chưa nhận." : "AI đang " + (p.scan && !t ? "đọc bản scan" : "phân loại") + "…")
-      : sort[1] ? "AI đã phân loại. Máy tính sẽ nhận khi bật." : "Vừa gửi, máy tính chưa nhận.";
+    var state = g.wait ? "Chưa có mạng – sẽ tự gửi khi có mạng." : p.todo ? (sortOff === "cap" ? "Đã hết mức chi AI cho hôm nay. Mai app sẽ phân loại tiếp." : sortOff === "ai" ? offWhy + " App sẽ tự phân loại lại sau." : sortOff ? "Đã lưu trên Google Drive của bạn." : "AI đang " + (p.scan && !t ? "đọc bản scan" : "phân loại") + "…")
+      : sort[1] ? "AI đã phân loại. Đã lưu trên Google Drive của bạn." : !local && !p.url && isUrl(f("text")) ? "Chưa lấy được bài từ link này. Mở trang, chép chữ rồi dán vào đây là hỏi được." : "Đã lưu trên Google Drive của bạn.";
     var keys = Object.keys(sort).filter(function (i) { return p.n > 1; });
     return (keys.length ? keys : ["1"]).map(function (i) {
       var s = sort[i] || {}, mine = f("title"), part = p.n > 1 && keys.length ? " (phần " + i + "/" + p.n + ")" : "";
       var title = (mine && part ? mine + part : mine) || reveal(s.t || "") || (doc ? "📎 " + stem(file) + part : t.split("\n")[0].slice(0, 80) || (file ? "📎 " + file : "Ghi chú mới"));
       return { id: "moi-" + p.qid + (part ? "-" + i : ""), qid: p.qid, title: title,
         statement: (doc || p.url) && s.s ? reveal(s.s) : [t, reveal(p.ocr || "")].filter(Boolean).join("\n\n"),
-        date: d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()), note: state, url: p.url ? f("url") : "",
+        date: d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()), note: state + (i === "1" ? remindNote(p) : ""), url: p.url ? f("url") : "",
         locked: local, private: p.perm === "private", own: !(doc || p.url), pending: true, label: doc || p.url ? "unverified" : "known",
         topics: (s.k || []).map(reveal), cats: local ? ["Không gửi AI"] : s.c || [],
         fresh: { title: f("title"), text: t, note: f("note"), perm: p.perm, edit: p.edit || "", base: p.base || "", file: file, url: p.url || "", img: !!(p.img || /\.(jpe?g|png|webp)$/i.test(file)),
@@ -696,7 +705,8 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       prepIndex(); renderHome();
     });
   }
-  function loadIndex(quietly) {
+  function loadIndex(quietly, more) {
+    var again = false;
     if (!cfg) return Promise.resolve();
     // ban 12: ten|luc doi -> muc AI vua lam xong duoc gui lai
     return api("phone_index", { since: raw.updated || "", have: Object.keys(pend).map(function (n) { return scriptVersion >= 12 ? n + "|" + (pend[n].u || 0) : n; }) }).then(function (d) {
@@ -706,9 +716,12 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
         r = { updated: d.updated, items: parsed.items || [], ket: parsed.ket || "" };
         store("ebrain-index", r); raw = r; notes = {};
       }
+      if (d.pend) remindOk = d.pend.remind !== 0;
       takePend(d.pend);
+      var lack = d.pend && d.pend.items.length && d.pend.names.some(function (n) { return !pend[n]; });      // moi lan toi da 30 muc: lay tiep cho du
+      if (lack && (more || 0) < 60) { again = true; return loadIndex(quietly, (more || 0) + 1); }
       if (d.pend && d.pend.left && quietly !== true && (!sortOff || Date.now() - offAt > 1800000)) sortAll();
-    }).catch(function () {}).then(function () { if (cfg && sigNow() !== builtSig) return useIndex(raw); });
+    }).catch(function () {}).then(function () { if (!again && cfg && sigNow() !== builtSig) return useIndex(raw); });
   }
   function sigNow() { return JSON.stringify([raw.updated, cfg && cfg.v, sortOff, Object.keys(pend).sort().map(function (n) { return [n, pend[n].u, pend[n].todo]; }), queue().map(function (q) { return q.qid; })]); }
   function fold(s) { return String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d"); }
@@ -930,7 +943,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     $("#today").textContent = d.toLocaleDateString("vi-VN", { weekday: "long", day: "numeric", month: "numeric" });
     var q = queue();
     $("#s-pend").textContent = q.length ? q.length : pendingN;
-    $("#s-pend-l").textContent = q.length ? "chờ gửi (chưa có mạng)" : "chờ máy tính nhận";
+    $("#s-pend-l").textContent = q.length ? "chờ gửi (chưa có mạng)" : "mới, chưa về máy tính";
     $("#s-kn").textContent = index.items.length;
     $("#s-kn-l").textContent = index.updated ? "trong kho · cập nhật " + hm(new Date(index.updated)) : "ghi chú trong kho";
     $("#h-ket").innerHTML = ketBar();
@@ -1232,7 +1245,8 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
         return '<div class="pt"><span class="tag' + (p.label === "known" ? " known" : "") + '">' + esc(LBL[p.label] || p.label) + '</span> <span class="full">' + esc(reveal(p.text)) + '</span>' +
           '<small>' + ((p.sources || []).map(function (s) { return "↗ " + esc(reveal(s.title)); }).join(" · ") || "không có nguồn") + '</small></div>';
       }).join("") +
-      (a.unknowns || []).map(function (u) { return '<div class="pt"><span class="tag" style="background:var(--err-t);color:var(--err)">Chưa có</span> ' + esc(reveal(u)) + '</div>'; }).join("") + '</div>';
+      (a.unknowns || []).map(function (u) { return '<div class="pt"><span class="tag" style="background:var(--err-t);color:var(--err)">Chưa có</span> ' + esc(reveal(u)) + '</div>'; }).join("") +
+      (a.warns || []).map(function (w) { return '<div class="pt"><span class="tag" style="background:var(--err-t);color:var(--err)">Bản cũ</span> ' + esc(reveal(w)) + '</div>'; }).join("") + '</div>';
     if (/🔒/.test($("#answer").textContent)) $("#answer").insertAdjacentHTML("beforeend", ketBar());
     var rel = $(".related"); if (rel && !(a.points || []).length) rel.open = true;   // AI khong tra loi duoc -> mo ghi chu cho xem
   }
@@ -1344,7 +1358,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
         else { f.doc = { text: d.text.trim(), scan: 0 }; f.state = "đã đọc được chữ"; }
       });
     }).catch(function (e) {
-      f.state = e && /encrypted/.test(e.code || "") ? "file có mật khẩu, chỉ lưu file" : "máy tính sẽ đọc";
+      f.state = e && /encrypted/.test(e.code || "") ? "file có mật khẩu, chỉ lưu file" : /\.xls$/i.test(f.name) ? "Excel đời cũ: lưu thành .xlsx rồi gửi thì đọc được ngay" : "chưa đọc được chữ, chỉ lưu file";
     }).then(refresh);
   }
   function readBytes(f) {
