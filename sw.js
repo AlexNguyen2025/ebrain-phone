@@ -1,6 +1,6 @@
 // OPS eBrain – service worker: mo app duoc khi mat song (giao dien luu san). Ghi chu cho gui nam trong localStorage.
 // Co mang: LUON hoi lai GitHub (cache: "no-cache") -> ban sua moi co ngay, khong doi bo nho dem 10 phut cua Pages.
-const CACHE = "ebrain-v23", CFG = "ebrain-cfg";      // CFG: dia chi + khoa cua may nay, de hoi noi dung nhac khi app dang dong
+const CACHE = "ebrain-v24", CFG = "ebrain-cfg";      // CFG: dia chi + khoa cua may nay, de hoi noi dung nhac khi app dang dong
 const SHELL = ["./", "index.html", "docfile.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
@@ -26,21 +26,30 @@ self.addEventListener("fetch", (e) => {
 });
 
 // J84: Google gui 1 tieng goi rong (khong co chu nao di qua ben thu ba) -> app tu hoi kho cua ban xem nhac gi roi hien thong bao.
-async function whatToSay() {
+async function google(action, more) {
   const hit = await (await caches.open(CFG)).match("cfg");
   if (!hit) return null;
   const cfg = await hit.json(), stop = new AbortController(), t = setTimeout(() => stop.abort(), 20000);
   try {
-    const r = await fetch(cfg.u, { method: "POST", body: JSON.stringify({ phone: cfg.d, action: "push_due" }), redirect: "follow", cache: "no-store", signal: stop.signal });
+    const r = await fetch(cfg.u, { method: "POST", body: JSON.stringify(Object.assign({ phone: cfg.d, action: action }, more)), redirect: "follow", cache: "no-store", signal: stop.signal });
     const d = await r.json();
-    return d.ok && d.lines.length ? d : null;
+    return d.ok ? d : null;
   } finally { clearTimeout(t); }
 }
+const whatToSay = () => google("push_due").then((d) => (d && d.lines.length ? d : null));
 self.addEventListener("push", (e) => {
   e.waitUntil(whatToSay().catch(() => null).then((d) =>
-    self.registration.showNotification("eBrain nhắc bạn", { body: d ? d.lines.join("\n") : "Có việc cần nhắc. Bấm để mở eBrain.", tag: "ebrain-" + (d ? d.at : "x"), icon: "icon-192.png", lang: "vi" })));
+    self.registration.showNotification("eBrain nhắc bạn", { body: d ? d.lines.join("\n") : "Có việc cần nhắc. Bấm để mở eBrain.", tag: "ebrain-" + (d ? d.at : "x"), icon: "icon-192.png", lang: "vi",
+      data: { i: d && d.i || "" }, actions: d && d.i ? [{ action: "done", title: "Xong" }, { action: "later", title: "Để mai" }] : [] })));      // J86: bam ngay tren thong bao (iPhone khong hien nut nay)
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
+  const i = e.notification.data && e.notification.data.i;
+  if (i && e.action) {
+    e.waitUntil(google("phone_remind_" + e.action, { i: i }).catch(() => null).then((d) => d
+      ? self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((l) => l.forEach((c) => c.postMessage("reminds")))
+      : self.registration.showNotification("Chưa ghi được", { body: "Có thể do mất mạng. Mở eBrain rồi bấm lại.", tag: "ebrain-loi", icon: "icon-192.png", lang: "vi" })));
+    return;
+  }
   e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((l) => (l.length ? l[0].focus() : self.clients.openWindow("./"))));
 });

@@ -167,6 +167,7 @@ button:focus-visible, summary:focus-visible { outline: 3px solid #0E6E73; outlin
 .btn.line { background: #fff; border: 1px solid var(--line); color: var(--navy); }
 .dev { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--line); } .dev .t { flex: 1; min-width: 0; }
 .dev b { display: block; color: var(--ink); font-size: 15px; overflow-wrap: anywhere; } .dev small { color: var(--grey); font-size: 13px; }
+.todo li { flex-wrap: wrap; } .todo .acts { width: 100%; margin: 0; } .todo .btn { min-height: 44px; font-size: 14px; }
 .remdel { min-height: 44px; padding: 0 14px; font-size: 13px; flex: none; }
 .dev .btn { min-height: 44px; padding: 0 16px; font-size: 14px; }
 .devlink { display: block; margin: 20px auto 0; min-height: 44px; border: 0; background: none; color: var(--navy2); font-weight: 600; font-size: 14px; text-decoration: underline; }
@@ -402,7 +403,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   function wipe(head) {      // bi ngat: xoa moi thu cua eBrain tren trinh duyet nay
     try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf("ebrain-") === 0) localStorage.removeItem(k); }); } catch (e) {}
     pushDrop();
-    reminds = []; cfg = null; linking = null; pend = {}; notes = {}; pendingN = 0; lastQ = ""; files = []; text.value = "";
+    reminds = []; todos = []; cfg = null; linking = null; pend = {}; notes = {}; pendingN = 0; lastQ = ""; files = []; text.value = "";
     sortOff = ""; $("#hoi-body").innerHTML = ""; $("#q").value = ""; closeSheet(true); $("#pairhead").textContent = head;
     useIndex({ updated: "", items: [] });
     go("pair"); setSync(false, "Chưa kết nối");
@@ -477,7 +478,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     })().catch(function () {}).then(function () { sorting = false; });
   }
   addEventListener("online", function () { flush(); loadIndex(); });
-  document.addEventListener("visibilitychange", function () { if (!document.hidden && cfg) { flush(); loadIndex(); } });
+  document.addEventListener("visibilitychange", function () { if (!document.hidden && cfg) { remindsAt = 0; flush(); loadIndex(); } });
 
   // ---------- muc luc Knowledge (tim ngay tren may, mat song van tim duoc) ----------
   // ---- KET (J77): so giay to, mat khau, ghi chu "Khong gui AI". May tinh khoa AES-256; Google chi giu ban da khoa,
@@ -1244,7 +1245,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   var REM_ASK = /(?:^|[^\w])nhac (?:toi|minh|em|anh|chi|tao|to|bo|me|nho|lai|viec|giup|cho|ho|luc|vao|truoc|nhe)(?!\w)|(?:^|[^\w])(?:nho|hay|can|dat|se|cu|thi) nhac(?!\w)|^nhac(?!\w)|(?:^|[^\w])(?:dat|hen) (?:lich|bao thuc|bao) (?:nhac|luc)|bao thuc|(?:^|[^\w])bao (?:toi|minh) (?:luc|truoc|vao)|(?:^|[^\w])remind/;
   var REM_Q = /\?\s*$|(?:^|[^\w])(?:bao gio|khi nao|may gio|o dau|la gi|nhung gi|viec gi|chuyen gi|nhac gi|gi chua|nao chua|hom qua|co nhac|da nhac)(?!\w)/;
   var REM_WHEN = /\d|(?:^|[^\w])(?:mai|nay|mot|kia|nua|sang|trua|chieu|dem|khuya|tuan|thang|cn|chu nhat|tet|toi mai)(?!\w)|thu (?:hai|ba|tu|nam|sau|bay)(?!\w)/;
-  var REM_HOW = "Ví dụ: 3h chiều thứ 2 tuần sau nhắc tôi xuất hóa đơn.", reminds = [], remindsAt = 0, remindsSig = "", remindsAll = false;
+  var REM_HOW = "Ví dụ: 3h chiều thứ 2 tuần sau nhắc tôi xuất hóa đơn.", reminds = [], todos = [], remindsAt = 0, remindsSig = "", remindsAll = false;
   function remFold(s) { return fold(String(s || "").normalize("NFC").toLowerCase().replace(/nhạc/g, "am_nhac")).replace(/\s+/g, " ").trim(); }
   function remAsks(t) { return scriptVersion >= 16 && t.length <= 1500 && REM_ASK.test(remFold(t)); }
   function remWhen(t) { var s = t.normalize("NFC").toLowerCase(); return fold(s) === s ? REM_WHEN.test(remFold(t)) : /\d|(?:^|[\s,.;:(])(?:mai|nay|mốt|kia|nữa|sáng|trưa|chiều|tối|đêm|khuya|tuần|tháng|cn|chủ nhật|tết|thứ (?:hai|ba|tư|năm|sáu|bảy|bẩy))(?=$|[\s,.;:!?)])/.test(s); }      // co dau: "Tuấn" khac "tuần"
@@ -1288,20 +1289,31 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     var sig = JSON.stringify([raw.updated, Object.keys(pend).map(function (n) { return [n, pend[n].u]; })]);
     if (!now && sig === remindsSig && Date.now() - remindsAt < 300000) return;
     remindsSig = sig; remindsAt = Date.now();
-    api("phone_reminds", {}).then(function (d) { reminds = d.items || []; drawReminds(); }).catch(function () { remindsAt = 0; });
+    api("phone_reminds", {}).then(function (d) { reminds = d.items || []; todos = d.open || []; drawReminds(); }).catch(function () { remindsAt = 0; });
   }
   function drawReminds() {
     var el = $("#h-rem"); if (!el) return;
-    var show = remindsAll ? reminds : reminds.slice(0, 3), html = !cfg || scriptVersion < 16 || !reminds.length ? "" : '<h2>Sắp nhắc' + (reminds.length > 3 ? '<a href="#" id="rem-all">' + (remindsAll ? "Thu gọn" : "Xem cả " + reminds.length) + '</a>' : "") + '</h2><div class="card"><ul class="list">' +
-      show.map(function (x) { return '<li><span class="t"><b>' + esc(reveal(x.t)) + '</b><small>' + esc(x.w) + '</small></span><button class="btn line remdel" type="button" data-i="' + esc(x.i) + '" aria-label="Xóa nhắc: ' + esc(reveal(x.t)) + '">Xóa</button></li>'; }).join("") + '</ul></div>';
+    var open = !cfg || !todos.length ? "" : '<h2>Chưa xong</h2><div class="card"><ul class="list todo">' + todos.map(function (x) {
+      var n = esc(reveal(x.t)), i = esc(x.i);
+      return '<li><span class="t"><b>' + n + '</b><small>' + esc(x.w) + '</small></span><span class="acts"><button class="btn" type="button" data-i="' + i + '" data-do="phone_remind_done" aria-label="Xong: ' + n + '">Xong</button><button class="btn line" type="button" data-i="' + i + '" data-do="phone_remind_later" aria-label="Để mai: ' + n + '">Để mai</button></span></li>';
+    }).join("") + '</ul></div>';
+    var show = remindsAll ? reminds : reminds.slice(0, 3), html = open + (!cfg || scriptVersion < 16 || !reminds.length ? "" : '<h2>Sắp nhắc' + (reminds.length > 3 ? '<a href="#" id="rem-all">' + (remindsAll ? "Thu gọn" : "Xem cả " + reminds.length) + '</a>' : "") + '</h2><div class="card"><ul class="list">' +
+      show.map(function (x) { return '<li><span class="t"><b>' + esc(reveal(x.t)) + '</b><small>' + esc(x.w) + '</small></span><button class="btn line remdel" type="button" data-i="' + esc(x.i) + '" aria-label="Xóa nhắc: ' + esc(reveal(x.t)) + '">Xóa</button></li>'; }).join("") + '</ul></div>');
     if (el.dataset.h === html) return;
     el.dataset.h = html; el.innerHTML = html;
+    [].forEach.call(el.querySelectorAll("[data-do]"), function (b) {
+      b.onclick = function () {
+        [].forEach.call(b.parentNode.children, function (x) { x.disabled = true; });
+        api(b.dataset.do, { i: b.dataset.i }).then(function (d) { reminds = d.items || []; todos = d.open || []; el.dataset.h = ""; drawReminds(); })
+          .catch(function () { [].forEach.call(b.parentNode.children, function (x) { x.disabled = false; }); b.textContent = "Lỗi, thử lại"; });
+      };
+    });
     if ($("#rem-all")) $("#rem-all").onclick = function (e) { e.preventDefault(); remindsAll = !remindsAll; drawReminds(); };
     [].forEach.call(el.querySelectorAll(".remdel"), function (b) {
       b.onclick = function () {
         if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Xóa hẳn?"; setTimeout(function () { if (b.isConnected) { b.dataset.sure = ""; b.textContent = "Xóa"; } }, 4000); return; }
         b.disabled = true;
-        api("phone_remind_del", { i: b.dataset.i }).then(function (d) { reminds = d.items || []; el.dataset.h = ""; drawReminds(); }).catch(function () { b.disabled = false; b.textContent = "Lỗi, thử lại"; });
+        api("phone_remind_del", { i: b.dataset.i }).then(function (d) { reminds = d.items || []; todos = d.open || []; el.dataset.h = ""; drawReminds(); }).catch(function () { b.disabled = false; b.textContent = "Lỗi, thử lại"; });
       };
     });
   }
@@ -1722,7 +1734,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   setInterval(function () { if (!document.hidden) checkUpdate(); }, 5 * 60000);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) checkUpdate(); });
   checkUpdate();
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
+  if ("serviceWorker" in navigator) { navigator.serviceWorker.register("sw.js").catch(function () {}); navigator.serviceWorker.addEventListener("message", function (e) { if (e.data === "reminds") loadReminds(true); }); }
   refresh(); go(cfg ? "home" : "pair"); if (cfg) useIndex(raw).then(syncAll).then(pushKeep);
 })();
 </script>
