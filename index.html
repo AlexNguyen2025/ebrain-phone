@@ -265,7 +265,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/></svg></button>
       <button class="perm p-private" data-perm="private" disabled><span>Riêng tư<small>Lưu vào kho, hỏi lại được. Việc công ty, cá nhân</small></span>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></button>
-      <button class="perm p-local" data-perm="local" disabled><span>Không gửi AI<small>AI không đọc. Bạn vẫn hỏi lại được, app hiện nguyên văn</small></span>
+      <button class="perm p-local" data-perm="local" disabled><span>Không gửi AI<small>AI không đọc. Hỏi mật khẩu, số giấy tờ thì app hiện thẳng; còn lại bấm mới mở</small></span>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg></button>
     </div>
     <div class="warn" id="warn"></div>
@@ -1201,9 +1201,27 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       };
     });
   }
-  function renderList(items, head, folded, open) {   // folded: co cau tra loi cua AI o tren -> danh sach gap lai
+  // Ghi chu "Khong gui AI" co the la nhat ky. Trung vai chu voi cau hoi KHONG du de in ra man hinh: chi in thang ghi chu ngan
+  // co so giay to / mat khau (hoac tieu de noi dung thu dang hoi), khi nguoi dung hoi dung thu do hoac hoi 1 ten. Con lai chi hien 1 dong, bam moi mo.
+  var REC_ASK = /(?:^|[^a-z0-9])(?:mat khau|pass(?:word|wd|code|port)?|pwd|mk|pin|otp|api|key|wifi|cccd|cmnd|cmt|can cuoc|chung minh|dinh danh|ho chieu|giay to|bang lai|bien so|bhxh|bhyt|bao hiem|ma so|tai khoan|stk|so (?:tk|the|dien thoai)|sdt|the (?:atm|tin dung|ngan hang))(?![a-z0-9])/g;
+  function recWords(s) { return (fold(s).match(REC_ASK) || []).map(function (w) { return w.replace(/^[^a-z0-9]/, ""); }); }
+  function clearDoc(it, q, look) {
+    if (!it.locked) return true;
+    var found = {}, asks = recWords(q), head = recWords(it.title);
+    if (!asks.length && !look || it.statement.length > 600) return false;
+    if (asks.some(function (w) { return head.indexOf(w) >= 0; })) return true;
+    hideText(it.statement, found);
+    return Object.keys(found).length > 0 || asks.length > 0 && /\d{6}/.test(it.statement.replace(/(\d)[ .-](?=\d)/g, "$1"));
+  }
+  function veilTitle(it) {      // tieu de tu lay tu dong dau thi cung la chu trong ghi chu -> chi noi ngay
+    function bare(s) { return fold(s).replace(/[^a-z0-9]+/g, ""); }
+    var t = bare(it.title), d = String(it.date || "").split("-");
+    return t && it.title.length <= 60 && bare(it.statement).indexOf(t) !== 0 ? it.title : "Ghi chú" + (d.length === 3 ? " ngày " + +d[2] + "/" + +d[1] + "/" + d[0] : " riêng");
+  }
+  function renderList(items, head, folded, open, clear) {   // folded: co cau tra loi cua AI o tren -> danh sach gap lai. clear(it) sai -> khong in noi dung
     $("#hoi-body").innerHTML = (folded ? '<div id="answer"></div>' + (items.length ? '<details class="related"' + (open ? " open" : "") + '><summary>' + esc(head) + '</summary>' : "")
       : '<p class="hint" style="margin:4px">' + esc(head) + '</p>') + items.map(function (it, i) {
+      if (clear && !clear(it)) return '<div class="card hit" data-i="' + i + '">' + tagFor(it) + '<h3>' + esc(veilTitle(it)) + '</h3><p>Có chữ trùng với câu hỏi. Bấm để mở.</p></div>';
       return '<div class="card hit" data-i="' + i + '">' + tagFor(it) + '<h3>' + esc(it.title) + '</h3><p>' + esc(it.statement) + '</p></div>';
     }).join("") + (folded && items.length ? "</details>" : "");
     [].forEach.call(document.querySelectorAll("#hoi-body .hit"), function (c) { c.onclick = function () { openItem(items[+c.dataset.i]); }; });
@@ -1240,6 +1258,18 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   function isQuestion(q) {
     var f = " " + fold(q).replace(/[^a-z0-9?]+/g, " ") + " ";
     return /\?\s*$/.test(q) || f.trim().split(" ").length >= 4 || / (gi|nao|bao nhieu|bao gio|khi nao|o dau|tai sao|vi sao|the nao|nhu nao|la ai|ai la|may|khong|chua|duoc khong) /.test(f);
+  }
+  // AI khong biet hom nay la ngay nao -> "toi nay", "mai" gui kem ngay. Viet bang chu so rong (２９/１２) de phan tim kiem tren Google
+  // khong coi do la tu khoa: them "29", "2026" vao cau hoi lam truot mat ghi chu dung.
+  var DAY_ASK = /(?:^|[^a-z0-9])(?:nay|mai|(?:ngay|sang|trua|chieu|toi) mot|(?:hom|ngay) kia|hom qua|toi qua|bay gio|sap|(?:tuan|thang|nam) (?:sau|toi|truoc|qua)|thu (?:[2-7]|hai|ba|tu|nam|sau|bay)|t[2-7]|chu nhat|cn|cuoi tuan|het han|(?:con|may|bao nhieu) (?:may |bao nhieu )?ngay)(?![a-z0-9])/;
+  function withDay(q) {
+    var f = fold(q);
+    if (scriptVersion < 8 || (q.match(TK_RE) || []).length < 3 || !DAY_ASK.test(f)) return q;
+    function day(n) {
+      var d = new Date(); d.setDate(d.getDate() + n);
+      return ((d.getDay() ? "T" + (d.getDay() + 1) : "CN") + " " + d.getDate() + "/" + (d.getMonth() + 1) + "/" + d.getFullYear()).replace(/[0-9A-Z]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) + 0xFEE0); });
+    }
+    return q + " (nay = " + day(0) + (/(?:^|[^a-z0-9])mai(?![a-z0-9])/.test(f) ? ", mai = " + day(1) : "") + ")";
   }
   // ---------- J85: nho nhac ngay o o Hoi; danh sach Sap nhac ----------
   var REM_ASK = /(?:^|[^\w])nhac (?:toi|minh|em|anh|chi|tao|to|bo|me|vo|chong|bac|sep|cu(?! the)|nho|lai|viec|giup|cho|ho|luc|vao|truoc|nhe)(?!\w)|(?:^|[^\w])(?:nho|hay|can|dat|se|cu|thi) nhac(?!\w)|^nhac(?!\w)|(?:^|[^\w])(?:dat|hen) (?:lich|bao thuc|bao) (?:nhac|luc)|bao thuc|(?:^|[^\w])bao (?:toi|minh) (?:luc|truoc|vao)|(?:^|[^\w])remind/;
@@ -1325,12 +1355,15 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     lastQ = q;
     if (askTimer) { clearInterval(askTimer); askTimer = null; }
     var F = tkFind(index.preps, q, 10), hits = F.hits.map(function (i) { return index.items[i]; });
+    var clear = function (it) { return clearDoc(it, q + " " + F.fixed, F.look); };
+    hits = hits.filter(clear).concat(hits.filter(function (it) { return !clear(it); }));
     // script cu tren Google chua tu sua chu go sai: gui kem cach hieu cua dien thoai
     var send = scriptVersion && scriptVersion < 8 && F.fixed !== q ? q + " (" + F.fixed + ")" : q;
+    if (!F.look) send = withDay(send);
     // cau hoi -> hoi AI luon, ke ca khi muc luc tren may chua thay: ghi chu vua gui co the con nam tren Drive
     if ((isQuestion(q) || F.look) && navigator.onLine !== false && !(scriptVersion && scriptVersion < 4)) {
-      var safe = hits.slice(0, 3).filter(function (it) { return it.locked; });      // Khong gui AI: hien thang, AI khong biet den
-      renderList(hits, F.look ? "Tất cả " + hits.length + " ghi chú có nhắc tới “" + F.look + "”" : "Xem " + hits.length + " ghi chú liên quan", true, !!F.look);
+      var safe = hits.slice(0, 3).filter(function (it) { return it.locked && clear(it); });      // so giay to, mat khau: hien thang, AI khong biet den
+      renderList(hits, F.look ? "Tất cả " + hits.length + " ghi chú có nhắc tới “" + F.look + "”" : "Xem " + hits.length + " ghi chú liên quan", true, !!F.look, clear);
       if (safe.length) {
         var box = document.createElement("div");
         box.id = "safe";
@@ -1342,7 +1375,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       askAI(q, null, send);
       return;
     }
-    renderList(hits, hits.length ? hits.length + " ghi chú, sát nhất xếp trước" : "Kho chưa có thông tin này. Thử tên riêng hoặc từ khác có trong ghi chú.");
+    renderList(hits, hits.length ? hits.length + " ghi chú, sát nhất xếp trước" : "Kho chưa có thông tin này. Thử tên riêng hoặc từ khác có trong ghi chú.", false, false, clear);
     if (!hits.length) return;
     var ai = document.createElement("div");
     ai.innerHTML = scriptVersion && scriptVersion < 4
@@ -1374,7 +1407,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
           showAnswer(JSON.parse(r.answer));
         }).catch(function () {});
       }, 2000);
-    }).catch(function (e) { btn.disabled = false; if (q !== lastQ || !$("#answer")) return; var r = $(".related"); if (r) r.open = true; $("#answer").innerHTML = '<div class="card answer"><p style="color:var(--err)">' + esc(e.message) + '</p></div>'; });
+    }).catch(function (e) { btn.disabled = false; if (q !== lastQ || !$("#answer")) return; $("#answer").innerHTML = '<div class="card answer"><p style="color:var(--err)">' + esc(e.message) + '</p></div>'; });
   }
   function showAnswer(a) {
     if (!$("#answer")) return;      // da chuyen sang man khac
@@ -1389,7 +1422,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       (a.unknowns || []).map(function (u) { return '<div class="pt"><span class="tag" style="background:var(--err-t);color:var(--err)">Chưa có</span> ' + esc(reveal(u)) + '</div>'; }).join("") +
       (a.warns || []).map(function (w) { return '<div class="pt"><span class="tag" style="background:var(--err-t);color:var(--err)">Bản cũ</span> ' + esc(reveal(w)) + '</div>'; }).join("") + '</div>';
     if (/🔒/.test($("#answer").textContent)) $("#answer").insertAdjacentHTML("beforeend", ketBar());
-    var rel = $(".related"); if (rel && !(a.points || []).length) rel.open = true;   // AI khong tra loi duoc -> mo ghi chu cho xem
+    // AI khong tra loi duoc: danh sach ghi chu van gap, khong tu bung chuyen rieng ra; muon xem thi bam
   }
 
   // ---------- Nap ----------
