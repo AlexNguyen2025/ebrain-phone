@@ -16,18 +16,31 @@ const DOCS = [
   { id: "L5", title: "Nhật ký tháng 11", text: "Đổi mật khẩu wifi nhà: Cu-Ky-77 rồi ngồi khóc. " + "Chuyện riêng dài lắm. ".repeat(40), date: "2026-11-02" },
   { id: "L6", title: "Wifi quán bà Tám: camon-2", text: "Wifi quán bà Tám: camon-2", date: "2026-12-03" }];
 const ITEMS = [
-  { id: "K1", title: "Lịch học của Na", statement: "Na học tiếng Anh 19h tối thứ 3 và thứ 5.", date: "2026-12-10", label: "known", own: true, topics: [], cats: ["Gia đình"] },
+  { id: "K1", title: "Thời khóa biểu học tập của Na và Bống", statement: "Na và Bống có lịch học ngoại khóa theo các khung giờ trong tuần.", date: "2026-12-10", label: "known", own: true, topics: ["lịch học", "Na", "Bống"], cats: ["Gia đình"],
+    src: "| | Thứ 3 | Thứ 4 |\n|---|---|---|\n| Na | | 17.30: đàn |\n| Bống | | 17.30: đàn |" },
   { id: "K2", title: "Giá thép tháng 12", statement: "Thép cuộn 14.200 đ/kg.", date: "2026-12-11", label: "known", topics: [], cats: ["Công việc"] },
   { id: "K3", title: "Tâm sự buổi tối", statement: "Tối các bé đi học về, mình thấy cô đơn ghê gớm.", date: "2026-12-12", label: "known", own: true, private: true, topics: [], cats: ["Gia đình"] }];
 let answer = null, asked = [];
+// Google tim bang dung khoi TK nay (apps_script.gs), nhung tren ca chu goc cua ghi chu -> biet AI se duoc doc bai nao
+const FILL = ["Tối nay họp phụ huynh, bé nào cũng có quà", "Bé ngủ muộn buổi tối", "Tối đi học lái xe ko kịp ăn", "Học cách nấu ăn tối cho bé", "Tối chủ nhật bé ho nhiều", "Bé đi tiêm, tối sốt nhẹ"]
+  .map((t, i) => ({ id: "F" + i, title: t, statement: t + ".", src: t + ". Hôm nay ghi lại, con ngoan.", date: "2026-12-05", label: "known", topics: [], cats: [] }));
+const OLD = { id: "K9", title: "Lịch trình và thời khóa biểu", statement: "Lịch của hai người tên Na và Bống.", date: "2026-10-11", label: "known", topics: ["lịch học"], cats: [], src: "Na Bống Thứ 2 Thứ 3 đàn" };
+ITEMS.push(...FILL, OLD);
+const TK = (() => {
+  const h = fs.readFileSync(path.join(ROOT, "index.html"), "utf8"), box = {};
+  require("vm").runInNewContext(h.slice(h.indexOf("  var TK_VI"), h.indexOf("  // ==== HET TIM KIEM CHUNG")) + ";this.f = tkFind; this.p = tkPrep;", box);
+  const preps = ITEMS.map((t) => box.p(t.title, [t.statement].concat(t.topics, t.cats).join(" "), t.src || ""));
+  return (q) => box.f(preps, q, 5).hits.map((i) => ITEMS[i].id);
+})();
+let read = [];
 const srv = http.createServer((q, r) => {
   if (q.method === "POST") {
     let b = ""; q.on("data", (c) => b += c); q.on("end", () => {
       const m = JSON.parse(b); let o = { ok: true };
       if (m.action === "phone_pending") o = { ok: true, pending: 0, version: 16 };
-      if (m.action === "phone_index") o = { ok: true, updated: "2026-12-29T01:00:00Z", data: JSON.stringify({ items: ITEMS, ket: lock({ n: {}, docs: DOCS }) }), pend: { names: [], items: [], left: 0, remind: 1 } };
+      if (m.action === "phone_index") o = { ok: true, updated: "2026-12-29T01:00:00Z", data: JSON.stringify({ items: ITEMS.map(({ src, ...x }) => x), ket: lock({ n: {}, docs: DOCS }) }), pend: { names: [], items: [], left: 0, remind: 1 } };
       if (m.action === "phone_reminds") o = { ok: true, items: [], open: [] };
-      if (m.action === "phone_ask") { asked.push(m.q); o = { ok: true, answer: JSON.stringify(answer) }; }
+      if (m.action === "phone_ask") { asked.push(m.q); read = TK(m.q); o = { ok: true, answer: JSON.stringify(answer) }; }
       r.setHeader("content-type", "application/json"); r.end(JSON.stringify(o));
     });
     return;
@@ -48,7 +61,7 @@ function check(name, ok, extra) { if (!ok) bad++; console.log((ok ? "  đạt  "
   await p.clock.install({ time: new Date("2026-12-29T18:30:00+07:00") });
   await p.addInitScript((c) => localStorage.setItem("ebrain-cfg", JSON.stringify(c)), { u: url + "api", d: "may-thu", v: KEY.toString("base64") });
   await p.goto(url);
-  await p.waitForFunction(() => /^9$/.test(document.querySelector("#s-kn").textContent));
+  await p.waitForFunction(() => /^16$/.test(document.querySelector("#s-kn").textContent));
   await p.click('nav.bottom [data-v="hoi"]');
   async function ask(q, a) {
     answer = a; asked = [];
@@ -65,12 +78,23 @@ function check(name, ok, extra) { if (!ok) bad++; console.log((ok ? "  đạt  "
     check("không tự bung ghi chú Riêng tư", !/cô đơn/.test(s.see));
     check("nói rõ là chưa có thông tin", /Kho chưa có thông tin về việc bé nào học/.test(s.see));
     check("AI biết hôm nay là ngày nào", /T3 29\/12\/2026/.test((asked[0] || "").normalize("NFKC")), asked[0]);
+    check("Google đọc đúng thời khóa biểu mới nhất trước tiên", read[0] === "K1", read.join(","));
+    check("chữ ko không thành từ khóa", !/ ko /.test(asked[0]), asked[0]);
     s = await ask(q, YES);
     check("có câu trả lời thì hiện câu trả lời", /19h tối thứ 3/.test(s.see) && !SECRET.test(s.all));
   }
   console.log("mai bé nào học?");
   await ask("mai bé nào học?", NO);
   check("AI biết mai là ngày nào", /T4 30\/12\/2026/.test((asked[0] || "").normalize("NFKC")), asked[0]);
+  check("mai: Google đọc đúng thời khóa biểu", read[0] === "K1", read.join(","));
+  for (const q of ["chiều nay đón bé mấy giờ", "hôm nay các con có lịch gì", "thứ 7 này Bống học mấy giờ"]) {
+    console.log(q);
+    await ask(q, NO);
+    check("Google đọc đúng thời khóa biểu", read[0] === "K1", read.join(","));
+  }
+  console.log("hôm nay giá thép bao nhiêu");
+  await ask("hôm nay giá thép bao nhiêu", NO);
+  check("không lôi thời khóa biểu vào", !/Thời khóa biểu/.test(asked[0]) && read[0] === "K2", asked[0]);
   console.log("bấm vào ghi chú kín");
   s = await ask("tối nay có bé nào học ko", NO);
   await p.click("#hoi-body summary");

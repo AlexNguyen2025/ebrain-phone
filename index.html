@@ -1262,14 +1262,30 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   // AI khong biet hom nay la ngay nao -> "toi nay", "mai" gui kem ngay. Viet bang chu so rong (２９/１２) de phan tim kiem tren Google
   // khong coi do la tu khoa: them "29", "2026" vao cau hoi lam truot mat ghi chu dung.
   var DAY_ASK = /(?:^|[^a-z0-9])(?:nay|mai|(?:ngay|sang|trua|chieu|toi) mot|(?:hom|ngay) kia|hom qua|toi qua|bay gio|sap|(?:tuan|thang|nam) (?:sau|toi|truoc|qua)|thu (?:[2-7]|hai|ba|tu|nam|sau|bay)|t[2-7]|chu nhat|cn|cuoi tuan|het han|(?:con|may|bao nhieu) (?:may |bao nhieu )?ngay)(?![a-z0-9])/;
-  function withDay(q) {
+  // "toi nay co be nao hoc" khong co chu nao chung voi "Thoi khoa bieu cua A va B" -> tim theo chu la truot. Hoi chuyen hoc cua 1 ngay
+  // thi goi thang ten to thoi khoa bieu trong kho (nhieu to: khop cau hoi nhat, roi moi nhat) de Google doc dung to do.
+  var KID_ASK = /(?:^|[^a-z0-9])(?:hoc|lop|tkb|thoi khoa bieu|be|chau|nhoc|may dua|hai dua|tui nho|bon tre|(?:cac|may|hai|ba|don|dua) con)(?![a-z0-9])/;
+  var KID_PLAN = /(?:^|[^a-z0-9])(?:thoi khoa bieu|lich hoc|tkb)(?![a-z0-9])/;
+  function dayAsk(q) { return scriptVersion >= 8 && (q.match(TK_RE) || []).length >= 3 && DAY_ASK.test(fold(q)); }
+  function planFor(q) {
+    if (!dayAsk(q) || !KID_ASK.test(fold(q))) return null;
+    var ws = toks(q), best = null, top = "";
+    index.items.forEach(function (it) {
+      var head = [it.title].concat(it.topics || []).join(" | ");
+      if (it.locked || !KID_PLAN.test(fold(head))) return;
+      var own = toks(head + " " + it.statement), n = ws.filter(function (w) { return own.indexOf(w) >= 0; }).length, r = n + "|" + (it.date || "");
+      if (!best || r > top) { best = it; top = r; }
+    });
+    return best;
+  }
+  function withDay(q, plan) {
     var f = fold(q);
-    if (scriptVersion < 8 || (q.match(TK_RE) || []).length < 3 || !DAY_ASK.test(f)) return q;
+    if (!dayAsk(q)) return q;
     function day(n) {
       var d = new Date(); d.setDate(d.getDate() + n);
       return ((d.getDay() ? "T" + (d.getDay() + 1) : "CN") + " " + d.getDate() + "/" + (d.getMonth() + 1) + "/" + d.getFullYear()).replace(/[0-9A-Z]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) + 0xFEE0); });
     }
-    return q + " (nay = " + day(0) + (/(?:^|[^a-z0-9])mai(?![a-z0-9])/.test(f) ? ", mai = " + day(1) : "") + ")";
+    return q + " (nay = " + day(0) + (/(?:^|[^a-z0-9])mai(?![a-z0-9])/.test(f) ? ", mai = " + day(1) : "") + (plan ? "; xem ghi chú: " + plan.title.slice(0, 120) + "; ô trống = không có lịch" : "") + ")";
   }
   // ---------- J85: nho nhac ngay o o Hoi; danh sach Sap nhac ----------
   var REM_ASK = /(?:^|[^\w])nhac (?:toi|minh|em|anh|chi|tao|to|bo|me|vo|chong|bac|sep|cu(?! the)|nho|lai|viec|giup|cho|ho|luc|vao|truoc|nhe)(?!\w)|(?:^|[^\w])(?:nho|hay|can|dat|se|cu|thi) nhac(?!\w)|^nhac(?!\w)|(?:^|[^\w])(?:dat|hen) (?:lich|bao thuc|bao) (?:nhac|luc)|bao thuc|(?:^|[^\w])bao (?:toi|minh) (?:luc|truoc|vao)|(?:^|[^\w])remind/;
@@ -1354,12 +1370,14 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     if (remAsks(q) && !REM_Q.test(remFold(q))) return askRemind(q);
     lastQ = q;
     if (askTimer) { clearInterval(askTimer); askTimer = null; }
-    var F = tkFind(index.preps, q, 10), hits = F.hits.map(function (i) { return index.items[i]; });
+    var ask = q.replace(/(^|\s)(?:ko|hok|hong)(?=$|[\s?.!,])/g, "$1" + (tkRaw(q).acc ? "không" : "khong"));      // "ko" khong phai tu khoa
+    var F = tkFind(index.preps, ask, 10), hits = F.hits.map(function (i) { return index.items[i]; }), plan = F.look ? null : planFor(ask);
+    if (plan) hits = [plan].concat(hits.filter(function (it) { return it !== plan; }));
     var clear = function (it) { return clearDoc(it, q + " " + F.fixed, F.look); };
     hits = hits.filter(clear).concat(hits.filter(function (it) { return !clear(it); }));
     // script cu tren Google chua tu sua chu go sai: gui kem cach hieu cua dien thoai
-    var send = scriptVersion && scriptVersion < 8 && F.fixed !== q ? q + " (" + F.fixed + ")" : q;
-    if (!F.look) send = withDay(send);
+    var send = scriptVersion && scriptVersion < 8 && F.fixed !== ask ? ask + " (" + F.fixed + ")" : ask;
+    if (!F.look) send = withDay(send, plan);
     // cau hoi -> hoi AI luon, ke ca khi muc luc tren may chua thay: ghi chu vua gui co the con nam tren Drive
     if ((isQuestion(q) || F.look) && navigator.onLine !== false && !(scriptVersion && scriptVersion < 4)) {
       var safe = hits.slice(0, 3).filter(function (it) { return it.locked && clear(it); });      // so giay to, mat khau: hien thang, AI khong biet den
