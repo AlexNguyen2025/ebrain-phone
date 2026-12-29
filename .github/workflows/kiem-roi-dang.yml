@@ -1,0 +1,55 @@
+# Moi lan day ma: mo app that, hoi nhung cau doi thuong (tests/hoi.js), va chan ban CU de len ban MOI.
+# Buoc "dang" chi chay khi Settings > Pages > Source = "GitHub Actions"; luc do kiem hong thi KHONG len dien thoai.
+name: Kiem roi dang
+on:
+  push:
+    branches: [main, "claude/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dang-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  kiem:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Ban moi khong duoc cu hon ban dang chay
+        run: |
+          so() { git show "$1:sw.js" | grep -oE 'ebrain-v[0-9]+' | head -1 | grep -oE '[0-9]+'; }
+          truoc="${{ github.event.before }}"
+          git cat-file -e "$truoc^{commit}" 2>/dev/null || truoc=origin/main
+          cu=$(so "$truoc"); moi=$(so HEAD)
+          echo "truoc: v$cu, bay gio: v$moi"
+          [ "$moi" -ge "$cu" ] || { echo "::error::Dang dua ban v$cu ve ban cu v$moi. Lay ban moi nhat ve roi sua tiep."; exit 1; }
+          if ! git diff --quiet "$truoc" HEAD -- index.html docfile.js && [ "$moi" -eq "$cu" ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+            echo "::error::App da doi ma sw.js van la v$cu. Tang so CACHE trong sw.js."; exit 1; fi
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --no-save --no-package-lock playwright@1 && npx playwright install --with-deps chromium
+      - name: Hoi nhung cau doi thuong
+        run: node tests/hoi.js
+  dang:
+    needs: kiem
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { contents: read, pages: write, id-token: write }
+    steps:
+      - id: nguon
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          kieu=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type || echo "")
+          echo "kieu=$kieu" >> "$GITHUB_OUTPUT"
+          [ "$kieu" = workflow ] || echo "::notice::Pages dang tu dang thang tu nhanh main. Doi Settings > Pages > Source sang GitHub Actions thi kiem hong moi chan duoc."
+      - if: steps.nguon.outputs.kieu == 'workflow'
+        uses: actions/checkout@v4
+      - if: steps.nguon.outputs.kieu == 'workflow'
+        run: mkdir _site && cp index.html sw.js docfile.js manifest.webmanifest *.png _site/
+      - if: steps.nguon.outputs.kieu == 'workflow'
+        uses: actions/upload-pages-artifact@v3
+      - if: steps.nguon.outputs.kieu == 'workflow'
+        uses: actions/deploy-pages@v4
