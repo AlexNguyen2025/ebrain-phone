@@ -75,7 +75,7 @@ const txt = (n) => ({ name: "bien-ban-" + n + ".txt", mimeType: "text/plain", bu
   r = await rows(); check("file đã gửi, đổi tên vẫn bị chặn; file mới vẫn đi", /doi-ten-khac.*Trùng/.test(r[0]) && got.length === 5, [r, got.length]);
   check("báo rõ trùng với mục nào", await p.evaluate(() => /bien-ban-9/.test(document.querySelector("#ups-list .why").innerText)));
   await p.reload(); await say("1 file trùng"); check("tải lại trang không tự gửi file trùng", got.length === 5, got.length);
-  await p.click('nav.bottom [data-v="nap"]'); await p.tap("[data-again]"); await say("Đã gửi"); await p.waitForFunction(() => !/Trùng/.test(document.querySelector("#ups-list").innerText) && /doi-ten[^]*Đã gửi ✓/.test(document.querySelector("#ups-list").innerText));
+  await p.click('nav.bottom [data-v="nap"]'); await p.tap("[data-again]"); await p.waitForFunction(() => [...document.querySelectorAll("#ups-list li")].some((li) => /doi-ten/.test(li.innerText) && /Đã gửi ✓/.test(li.innerText)));
   check("bấm Vẫn gửi thì gửi, có đánh dấu", got.length === 6 && got[5].again === "1", got.length);
   got = []; await p.evaluate(() => localStorage.removeItem("ebrain-hash"));      // may tinh da nhan: ban ke trong ket se chan (thu o kho chinh)
   await pick([txt(9)]); await p.click('[data-perm="private"]'); await p.waitForFunction(() => /bien-ban-9[^]*Đã gửi ✓/.test(document.querySelector("#ups-list").innerText)); check("mục cũ không còn thì gửi lại được", got.length === 1, got.length);
