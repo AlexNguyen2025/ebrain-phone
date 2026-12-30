@@ -1,4 +1,4 @@
-# Moi lan day ma: mo app that, hoi nhung cau doi thuong (tests/hoi.js), va chan ban CU de len ban MOI.
+# Moi lan day ma: mo app that, hoi nhung cau doi thuong (tests/hoi.js), do vi tri nut (tests/giaodien.js), va chan ban CU de len ban MOI.
 # Buoc "dang" chi chay khi Settings > Pages > Source = "GitHub Actions"; luc do kiem hong thi KHONG len dien thoai.
 name: Kiem roi dang
 on:
@@ -32,6 +32,8 @@ jobs:
       - run: npm install --no-save --no-package-lock playwright@1 && npx playwright install --with-deps chromium
       - name: Hoi nhung cau doi thuong
         run: node tests/hoi.js
+      - name: Nut bam trong tam tay, khong de nhau, ban phim khong che
+        run: node tests/giaodien.js
   dang:
     needs: kiem
     if: github.ref == 'refs/heads/main'
