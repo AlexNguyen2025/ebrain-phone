@@ -180,6 +180,16 @@ button:focus-visible, summary:focus-visible { outline: 3px solid #0E6E73; outlin
 #sheet label textarea { min-height: 72px; resize: vertical; } #sheet label textarea.long { min-height: 38vh; }
 .acts { display: flex; gap: 10px; margin-top: 12px; } .acts .btn { flex: 1; }
 .filerow { margin: 0 0 14px; } .filerow .btn + .btn { margin-left: 10px; } .filerow .hint { margin: 6px 0 0; overflow-wrap: anywhere; } .filerow [data-tip]:empty { display: none; }
+#v-nap > .ups { flex: none; display: block; margin-top: 12px; padding: 14px 16px 4px; } #v-nap > .ups[hidden] { display: none; }
+.uphead { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; } .uphead b { color: var(--navy); } .uphead .bad { color: var(--err); font-weight: 600; font-size: 14px; }
+.ups > .hint { margin: 2px 0 8px; } .ups ul { list-style: none; margin: 0; padding: 0; }
+.ups li { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); font-size: 15px; color: var(--ink); }
+.ups .pic { width: 40px; height: 40px; border-radius: 10px; object-fit: cover; background: var(--grey-t); display: grid; place-items: center; font-size: 11px; font-weight: 700; color: var(--grey); }
+.ups .nm { min-width: 0; } .ups .nm b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ups .nm small { display: block; color: var(--grey); font-size: 12.5px; }
+.ups .st { font-size: 13.5px; font-weight: 600; color: var(--grey); white-space: nowrap; } .ups .s-up .st { color: var(--amber-ink); } .ups .s-ok .st { color: #1F7A6E; } .ups .s-err .st, .ups .s-err .why { color: var(--err); }
+.ups .s-up .st::before { content: ""; display: inline-block; width: 11px; height: 11px; margin-right: 7px; vertical-align: -1px; border: 2px solid var(--gold); border-top-color: transparent; border-radius: 50%; animation: upspin .9s linear infinite; }
+.ups .acts { grid-column: 2 / -1; margin: 0; } .ups .acts .btn { flex: none; min-height: 44px; padding: 0 18px; font-size: 14px; }
+@keyframes upspin { to { transform: rotate(360deg); } } @media (prefers-reduced-motion: reduce) { .ups .s-up .st::before { animation: none; } }
 .btn.line { background: #fff; border: 1px solid var(--line); color: var(--navy); }
 .dev { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--line); } .dev .t { flex: 1; min-width: 0; }
 .dev b { display: block; color: var(--ink); font-size: 15px; overflow-wrap: anywhere; } .dev small { color: var(--grey); font-size: 13px; }
@@ -270,6 +280,11 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg></button>
     </div>
     <div class="warn" id="warn"></div>
+    <section class="card ups" id="ups" aria-label="File đang gửi" hidden>
+      <div class="uphead"><span id="ups-head" role="status"></span><button class="tool" id="ups-hide" type="button" hidden>Ẩn</button></div>
+      <p class="hint" id="ups-tip"></p>
+      <ul id="ups-list"></ul>
+    </section>
   </div>
 
   <!-- HOI -->
@@ -409,7 +424,15 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   function post(key, action, extra) {
     var body = { phone: key, action: action };
     for (var x in extra) body[x] = extra[x];
-    return fetch(cfg.u, { method: "POST", body: JSON.stringify(body), redirect: "follow", cache: "no-store" }).then(function (r) { return r.json(); });
+    return fetch(cfg.u, { method: "POST", body: JSON.stringify(body), redirect: "follow", cache: "no-store" }).then(function (r) { return r.text(); }).then(function (s) {
+      try { return JSON.parse(s); } catch (e) { e = new Error("Google đang bận, thử lại sau ít phút."); e.busy = 1; throw e; }      // Google tra trang bao loi thay vi du lieu
+    });
+  }
+  function again(action, extra, n) {      // chi cho viec doc: Google hoac song truc trac thoang qua thi tu thu lai
+    return api(action, extra).catch(function (e) {
+      if (!n || navigator.onLine === false || !(e.busy || e instanceof TypeError)) throw e;
+      return new Promise(function (ok) { setTimeout(ok, 1500); }).then(function () { return again(action, extra, n - 1); });
+    });
   }
   function check(d) {
     if (!d.ok) throw new Error(d.error === "phone_key" ? "Khóa kết nối không còn đúng – quét lại mã QR trên máy tính."
@@ -455,7 +478,8 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   function wipe(head) {      // bi ngat: xoa moi thu cua eBrain tren trinh duyet nay
     try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf("ebrain-") === 0) localStorage.removeItem(k); }); } catch (e) {}
     pushDrop(); if (hasBox) caches.delete(GOC);
-    reminds = []; todos = []; cfg = null; linking = null; pend = {}; notes = {}; pendingN = 0; lastQ = ""; files = []; text.value = "";
+    reminds = []; todos = []; cfg = null; linking = null; pend = {}; notes = {}; pendingN = 0; lastQ = ""; files = []; ups = []; text.value = $("#title").value = $("#note").value = "";
+    upTx("readwrite", function (f, b) { f.clear(); b.clear(); }).catch(function () {}); refresh(); drawUps();
     sortOff = ""; $("#hoi-body").innerHTML = ""; $("#q").value = ""; closeSheet(true); $("#pairhead").textContent = head;
     useIndex({ updated: "", items: [] });
     go("pair"); setSync(false, "Chưa kết nối");
@@ -489,9 +513,8 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       setSync(true, "Đã kết nối"); renderHome();
     }).catch(function () { setSync(false, "Mất mạng"); renderHome(); });
   }
-  var GOC = "ebrain-goc", hasBox = "caches" in window;      // anh goc cua muc chua gui duoc: qua lon cho localStorage nen nam rieng
+  var GOC = "ebrain-goc", hasBox = "caches" in window;      // v28 cat anh goc chua gui duoc o day; tu v29 file nam trong IndexedDB (ups)
   function gocKey(it) { return "goc/" + encodeURIComponent(it.qid); }
-  function gocKeep(it, blob) { return hasBox ? caches.open(GOC).then(function (c) { return c.put(gocKey(it), new Response(blob)); }) : Promise.reject(new Error("khong co cho cat")); }
   function gocDrop(it) { if (hasBox && it.orig) caches.open(GOC).then(function (c) { return c.delete(gocKey(it)); }).catch(function () {}); }
   function withGoc(it) {
     if (!it.orig || !lockReady()) return Promise.resolve(it);
@@ -506,6 +529,145 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   function sendItem(it) {
     return link().then(function () { return withGoc(it); }).then(fill).then(function (x) { return scriptVersion >= 11 ? sealItem(x) : bare(x); }).then(function (o) { return api("phone_save", { item: o }); });
   }
+  // ---------- file dang gui (J91) ----------
+  // File duoc cat vao IndexedDB cua may nay TRUOC khi gui: tai lai trang, dong app, mat mang deu khong mat; mo lai la gui tiep.
+  // Kho "f": thong tin tung file (s: draft = moi chon, wait, up, ok, err); kho "b": byte {a: ban gui, goc: anh goc}, gui xong la xoa.
+  // Ma `id` cung la qid: Google va may tinh nhan 2 lan cung chi giu 1.
+  var ups = [], upBusy = false, upTimer = 0, upDb = null;
+  function upTx(mode, fn) {
+    upDb = upDb || new Promise(function (ok, bad) {
+      var r = indexedDB.open("ebrain-up", 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore("f", { keyPath: "id" }); r.result.createObjectStore("b"); };
+      r.onsuccess = function () { ok(r.result); }; r.onerror = function () { bad(r.error); };
+    });
+    return upDb.then(function (d) {
+      return new Promise(function (ok, bad) {
+        var x = d.transaction(["f", "b"], mode), q = fn(x.objectStore("f"), x.objectStore("b"));
+        x.oncomplete = function () { ok(q && q.result); }; x.onerror = x.onabort = function () { bad(x.error); };
+      });
+    });
+  }
+  function upMeta(u) { var m = {}, k; if (u.mem) return Promise.resolve(); for (k in u) if (k !== "file") m[k] = u[k]; return upTx("readwrite", function (f) { return f.put(m); }).catch(function () {}); }
+  function upDrop(id) { return upTx("readwrite", function (f, b) { f.delete(id); b.delete(id); }).catch(function () {}); }
+  function upDraft(f) {      // vua chon xong la cat ngay, chua can bam luu
+    f.id = newId("f");
+    var m = { id: f.id, at: Date.now(), name: f.name, size: (f.goc || f).size, type: f.type, s: "draft", isImage: !!f.isImage, preview: f.preview || "", codes: f.codes || [], gocName: f.goc ? f.goc.name : "", gocType: f.goc ? f.goc.type : "" };
+    f.kept = Promise.all([f.arrayBuffer(), f.goc ? f.goc.arrayBuffer() : null]).then(function (r) {
+      return upTx("readwrite", function (s, b) { s.put(m); b.put({ a: r[0], goc: r[1] }, m.id); });
+    }).then(function () { return true; }, function () { return false; });      // may het cho: van gui duoc, chi khong giu duoc khi dong app
+    return f;
+  }
+  function upMake(m, r) {      // dung lai file tu ban da cat
+    var f = new File([r.a], m.name, { type: m.type });
+    f.id = m.id; f.isImage = m.isImage; f.preview = m.preview; f.codes = m.codes || []; f.kept = Promise.resolve(true);
+    if (r.goc) f.goc = new File([r.goc], m.gocName, { type: m.gocType });
+    if (!f.isImage) readDoc(f);
+    return f;
+  }
+  function upBytes(id) { return upTx("readonly", function (f, b) { return b.get(id); }); }
+  function upLoad() {      // mo app: lay lai file dang do
+    return upTx("readonly", function (f) { return f.getAll(); }).catch(function () { return []; }).then(function (all) {
+      all.sort(function (a, b) { return a.at - b.at; });
+      var drafts = all.filter(function (m) { return m.s === "draft"; });
+      ups = all.filter(function (m) { return m.s !== "draft"; }).concat(ups);
+      ups.forEach(function (u) { if (u.s === "up") { u.s = "wait"; u.n = u.n || 1; } });
+      if (ups.every(upOk)) upHide();
+      return Promise.all(drafts.map(function (m) { return upBytes(m.id).then(function (r) { if (r) return upMake(m, r); upDrop(m.id); }).catch(function () {}); })).then(function (got) {
+        got = got.filter(Boolean); files = got.concat(files); refresh(); drawUps();
+        return { drafts: got.length, fresh: drafts.concat(ups.filter(function (u) { return !upOk(u); })).some(function (m) { return Date.now() - m.at < 3600000; }) };
+      });
+    });
+  }
+  function upOk(u) { return u.s === "ok"; }
+  function upHide() { ups.filter(upOk).forEach(function (u) { upDrop(u.id); }); ups = ups.filter(function (u) { return !upOk(u); }); drawUps(); }
+  function drawUps() {
+    var n = ups.length, ok = ups.filter(upOk).length, bad = ups.filter(function (u) { return u.s === "err"; }).length, left = n - ok - bad;
+    $("#ups").hidden = !n;
+    if (!n) return;
+    var head = (ok === n ? "<b>Đã gửi " + (n > 1 ? "hết " + n + " file" : "1 file") + " ✓</b>" : "<b>Đã gửi " + ok + "/" + n + " file</b>") + (bad ? ' <span class="bad">' + bad + " chưa gửi được</span>" : "");
+    if ($("#ups-head").innerHTML !== head) $("#ups-head").innerHTML = head;
+    $("#ups-tip").textContent = !left ? "" : ups.some(function (u) { return u.mem && !upOk(u); }) ? "Máy hết chỗ giữ tạm: đừng đóng app cho tới khi gửi hết."
+      : navigator.onLine === false ? "Chưa có mạng. File đã giữ trong máy, có mạng là tự gửi." : "Tải lại trang hoặc đóng app cũng không mất file. Mở lại là app gửi tiếp.";
+    $("#ups-hide").hidden = !ok || !!left;
+    $("#ups-list").innerHTML = ups.slice().sort(function (a, b) { return (b.s === "err") - (a.s === "err"); }).map(function (u) {
+      return '<li class="s-' + u.s + '">' + (u.preview ? '<img class="pic" alt="" src="' + esc(u.preview) + '">' : '<span class="pic">' + esc((/\.(\w+)$/.exec(u.name) || ["", "file"])[1].toUpperCase().slice(0, 4)) + '</span>') +
+        '<span class="nm"><b>' + esc(u.label) + '</b><small>' + fileSize(u.size) + " · " + (u.perm === "public" ? "Công khai" : u.perm === "local" ? "Không gửi AI" : "Riêng tư") + '</small>' + (u.msg ? '<small class="why">' + esc(u.msg) + '</small>' : "") + '</span>' +
+        '<span class="st">' + (u.s === "ok" ? "Đã gửi ✓" : u.s === "err" ? "Chưa gửi được" : u.s === "up" ? "Đang gửi" : "Đang chờ") + '</span>' +
+        (u.s === "err" ? '<span class="acts"><button class="btn" type="button" data-again="' + esc(u.id) + '">Thử lại</button><button class="btn line" type="button" data-drop="' + esc(u.id) + '">Bỏ</button></span>' : "") + '</li>';
+    }).join("");
+  }
+  function upSync() {      // tab khac cua cung trinh duyet co the vua gui xong mot phan
+    return upTx("readonly", function (f) { return f.getAll(); }).then(function (all) {
+      var now = {};
+      all.forEach(function (m) { now[m.id] = m; });
+      ups = ups.filter(function (u) { return u.mem || now[u.id]; });
+      ups.forEach(function (u) { if (!u.mem && now[u.id].s === "ok") { u.s = "ok"; u.msg = ""; } });
+    }).catch(function () {});
+  }
+  function upHad(u) {      // lan truoc bi ngat giua chung: Google da nhan roi thi khong gui lai
+    if (!u.n) return Promise.resolve(false);
+    return loadIndex(true).then(function () { return Object.keys(pend).some(function (k) { return pend[k].qid === u.id; }); });
+  }
+  function upSend(u) {
+    return (u.file ? Promise.resolve(u.file) : upBytes(u.id).then(function (r) {
+      if (!r) throw new Error("Máy không còn giữ file này. Hãy chọn lại file.");
+      return u.file = upMake(u, r);
+    })).then(function (f) {
+      return (f.reading || Promise.resolve()).then(function () { return readB64(f); }).then(function (b64) {
+        var it = { qid: u.id, perm: u.perm, text: u.text, note: u.note, file_name: u.name, file_b64: b64 };
+        if (u.title) it.title = u.title;
+        if (f.doc) it.doc = f.doc;
+        if (f.goc) it.orig = { name: f.goc.name || u.name, blob: f.goc };
+        return sendItem(it);
+      });
+    });
+  }
+  function upPump() {      // gui lan luot; moi luc chi mot tab gui
+    if (upBusy || !cfg || !ups.some(function (u) { return u.s === "wait"; })) return Promise.resolve();
+    var tried = {}, okN = 0, last = null, stop = false;
+    upBusy = true; clearTimeout(upTimer);
+    function next() {
+      var u = !stop && cfg && ups.filter(function (x) { return x.s === "wait" && !tried[x.id]; })[0];
+      if (!u) return;
+      tried[u.id] = 1; u.s = "up"; u.msg = ""; drawUps(); renderHome();
+      return upMeta(u).then(function () { return upHad(u); }).then(function (had) { return had || upSend(u); }).then(function () {
+        u.s = "ok"; u.file = null; okN++; last = u; markSent(u.id);
+        if (!u.mem) upTx("readwrite", function (f, b) { b.delete(u.id); }).catch(function () {});
+      }, function (e) {
+        var off = navigator.onLine === false || e instanceof TypeError;
+        u.n = (u.n || 0) + 1;
+        if (off || (e.busy && u.n < 5)) { u.s = "wait"; u.msg = off ? "" : "Google đang bận, app sẽ tự gửi lại."; stop = off; }
+        else { u.s = "err"; u.msg = e.message || "Lỗi không rõ."; stop = !!e.need; }
+        if (off) setSync(false, "Mất mạng");
+      }).then(function () { if (cfg) { drawUps(); renderHome(); return upMeta(u); } }).then(next);
+    }
+    function run() { return upSync().then(next); }
+    return (navigator.locks ? navigator.locks.request("ebrain-up", run) : run()).catch(function () {}).then(function () {
+      upBusy = false; drawUps();
+      var wait = ups.filter(function (u) { return u.s === "wait"; }), bad = ups.filter(function (u) { return u.s === "err"; }).length;
+      if (okN) { refreshPending(); loadIndex(); }
+      if (bad) show("err", "<b>" + bad + " file chưa gửi được.</b> Xem trong tab Nạp, bấm Thử lại.");
+      else if (wait.length && !okN && navigator.onLine === false) show("ok", "<b>Đã giữ " + wait.length + " file trong máy ✓</b> Có mạng là app tự gửi.");
+      else if (okN) show("ok", "<b>Đã gửi " + okN + (okN > 1 ? " mục ✓" : " ✓") + "</b> " + sentHint(last.perm, last.isImage));
+      if (wait.some(function (u) { return !tried[u.id]; }) && !stop) return upPump();
+      if (wait.length) upTimer = setTimeout(upPump, 20000);
+    });
+  }
+  function sentHint(perm, img) {
+    return scriptVersion >= 12 ? (perm === "local" ? "Đã khóa. Xem và hỏi lại được ngay." : perm === "public" && scriptVersion >= 18 ? "Xem và hỏi lại được ngay. Máy tính sẽ phân loại miễn phí." : "AI đang phân loại. Xem và hỏi lại được ngay.")
+      : img && perm !== "local" ? "Máy tính sẽ cho AI chép chữ trong ảnh rồi đưa vào kho." : "Máy tính sẽ nhận trong vài phút.";
+  }
+  $("#ups-hide").onclick = upHide;
+  $("#ups-list").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-again],[data-drop]"), u = b && ups.filter(function (x) { return x.id === (b.dataset.again || b.dataset.drop); })[0];
+    if (!u) return;
+    if (b.dataset.drop) {
+      if (!confirm("Bỏ file này, không gửi nữa?")) return;
+      ups = ups.filter(function (x) { return x !== u; }); upDrop(u.id);
+      store("ebrain-sent", (store("ebrain-sent") || []).filter(function (i) { return i.qid !== u.id; })); renderHome();
+    } else { u.s = "wait"; u.msg = ""; u.n = 1; upMeta(u); upPump(); }
+    drawUps();
+  });
   function bare(it) { var o = {}; for (var k in it) if (k !== "doc" && k !== "orig") o[k] = it[k]; return o; }
   function stem(name) { return String(name || "").replace(/\.\w+$/, ""); }
   // Ban 12 (J80): .txt / .md gui nhu ghi chu; link: Google tai trang, may nay tach bai viet. Khong lay duoc bai -> gui link, may tinh lay nhu truoc.
@@ -543,8 +705,9 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       });
     })().catch(function () {}).then(function () { sorting = false; });
   }
-  addEventListener("online", function () { flush(); loadIndex(); });
-  document.addEventListener("visibilitychange", function () { if (!document.hidden && cfg) { remindsAt = 0; flush(); loadIndex(); } });
+  addEventListener("online", function () { flush(); upPump(); loadIndex(); });
+  addEventListener("offline", drawUps);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden && cfg) { remindsAt = 0; flush(); upPump(); loadIndex(); } });
 
   // ---------- muc luc Knowledge (tim ngay tren may, mat song van tim duoc) ----------
   // ---- KET (J77): so giay to, mat khau, ghi chu "Khong gui AI". May tinh khoa AES-256; Google chi giu ban da khoa,
@@ -725,7 +888,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       return unsealJSON(p.lock, "inbox:" + p.qid).then(function (o) { return { p: p, x: o.x || {}, n: o.n || {} }; }).catch(function () { return null; });
     });
     return Promise.all(jobs).then(function (got) {
-      return queue().slice().reverse().map(function (q) { return { p: q, x: {}, n: {}, wait: true }; }).concat(got.filter(Boolean)).filter(function (g) {
+      return ups.filter(function (u) { return !upOk(u); }).map(function (u) { return { qid: u.id, perm: u.perm, text: u.text, note: u.note, title: u.title, file_name: u.name }; }).concat(queue()).reverse().map(function (q) { return { p: q, x: {}, n: {}, wait: true }; }).concat(got.filter(Boolean)).filter(function (g) {
         var k = g.p.qid; if (seen[k]) return false; seen[k] = 1; return true;
       });
     });
@@ -743,7 +906,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     function f(k) { return reveal(g.x[k] || g.p[k] || ""); }
     var p = g.p, file = g.x.file_name || p.file_name || p.file || "", d = new Date(p.created || +String(p.qid).split("-")[0] || Date.now()), local = p.perm === "local";
     var doc = !!(file && !p.img && !/\.(jpe?g|png|webp)$/i.test(file)), t = (doc && p.doc ? String(p.doc.text || "").slice(0, 20000) : "") || f("text") || f("excerpt"), sort = local ? {} : p.sort || {};
-    var state = g.wait ? "Chưa có mạng – sẽ tự gửi khi có mạng." : p.todo ? (sortOff === "cap" ? "Đã hết mức chi AI cho hôm nay. Mai app sẽ phân loại tiếp." : sortOff === "ai" ? offWhy + " App sẽ tự phân loại lại sau." : sortOff ? "Đã lưu trên Google Drive của bạn." : "AI đang " + (p.scan && !t ? "đọc bản scan" : "phân loại") + "…")
+    var state = g.wait ? "Đang chờ gửi. Có mạng là app tự gửi." : p.todo ? (sortOff === "cap" ? "Đã hết mức chi AI cho hôm nay. Mai app sẽ phân loại tiếp." : sortOff === "ai" ? offWhy + " App sẽ tự phân loại lại sau." : sortOff ? "Đã lưu trên Google Drive của bạn." : "AI đang " + (p.scan && !t ? "đọc bản scan" : "phân loại") + "…")
       : sort[1] ? "AI đã phân loại. Đã lưu trên Google Drive của bạn." : p.hold === "nhac" ? "Lời nhờ nhắc. Đã lưu trên Google Drive của bạn." : p.hold === "may" ? "Công khai: máy tính sẽ phân loại miễn phí. Hỏi lại được ngay." : !local && !p.url && isUrl(f("text")) ? "Chưa lấy được bài từ link này. Mở trang, chép chữ rồi dán vào đây là hỏi được." : "Đã lưu trên Google Drive của bạn.";
     var keys = Object.keys(sort).filter(function (i) { return p.n > 1; });
     return (keys.length ? keys : ["1"]).map(function (i) {
@@ -800,7 +963,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       if (d.pend && d.pend.left && quietly !== true && (!sortOff || Date.now() - offAt > 1800000)) sortAll();
     }).catch(function () {}).then(function () { if (!again && cfg && sigNow() !== builtSig) return useIndex(raw); });
   }
-  function sigNow() { return JSON.stringify([raw.updated, cfg && cfg.v, sortOff, Object.keys(pend).sort().map(function (n) { return [n, pend[n].u, pend[n].todo]; }), queue().map(function (q) { return q.qid; })]); }
+  function sigNow() { return JSON.stringify([raw.updated, cfg && cfg.v, sortOff, Object.keys(pend).sort().map(function (n) { return [n, pend[n].u, pend[n].todo]; }), queue().map(function (q) { return q.qid; }), ups.filter(function (u) { return !upOk(u); }).map(function (u) { return u.id; })]); }
   function fold(s) { return String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d"); }
   // ==== TIM KIEM CHUNG (J70) – giong het trong pwa/index.html va web/apps_script.gs; ban goc: retrieval.search ====
   var TK_VI = " là và của các những trong cho với có không được này đó một thế nào gì về từ đến thì mà sẽ đã đang cũng như để khi tại theo hay hoặc nếu vì bị tôi bạn mình chúng ta người rất quá lại còn nhiều ít điều việc cái kia ấy sao bao giờ ở ra vào lên xuống nên cần phải hơn nhất nhiêu mấy đâu vậy nhỉ hả hãy ".normalize("NFC");
@@ -1018,9 +1181,12 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     var d = new Date(), h = d.getHours();
     $("#greet").textContent = h < 11 ? "Chào buổi sáng" : h < 14 ? "Chào buổi trưa" : h < 18 ? "Chào buổi chiều" : "Chào buổi tối";
     $("#today").textContent = d.toLocaleDateString("vi-VN", { weekday: "long", day: "numeric", month: "numeric" });
-    var q = queue();
-    $("#s-pend").textContent = q.length ? q.length : pendingN;
-    $("#s-pend-l").textContent = q.length ? "chờ gửi (chưa có mạng)" : "mới, chưa về máy tính";
+    var state = {}, waits;
+    queue().forEach(function (q) { state[q.qid] = "chờ gửi"; });
+    ups.forEach(function (u) { if (!upOk(u)) state[u.id] = u.s === "up" ? "đang gửi" : u.s === "err" ? "chưa gửi được" : "chờ gửi"; });
+    waits = Object.keys(state).length;
+    $("#s-pend").textContent = waits || pendingN;
+    $("#s-pend-l").textContent = waits ? (navigator.onLine === false ? "chờ gửi (chưa có mạng)" : "đang chờ gửi") : "mới, chưa về máy tính";
     $("#s-kn").textContent = index.items.length;
     $("#s-kn-l").textContent = index.updated ? "ghi chú · cập nhật " + hm(new Date(index.updated)) : "ghi chú trong kho";
     $("#h-ket").innerHTML = ketBar();
@@ -1031,9 +1197,9 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       return '<li class="tap" role="button" tabindex="0" data-i="' + i + '"><span class="t"><b>' + esc(it.title) + '</b><small>' + esc(dmy(it.date)) + (catOf(it) ? " · " + esc(catOf(it)) : "") + '</small></span>' + tagFor(it) + '</li>';
     }).join("") : '<li class="empty">' + (scriptVersion && scriptVersion < 4 ? "Cần cập nhật script trên máy tính để xem kho từ điện thoại." : "Chưa có mục lục – mở lại khi có mạng.") + '</li>';
     [].forEach.call(document.querySelectorAll("#h-new li.tap"), function (li) { li.onclick = function () { openItem(news[+li.dataset.i]); }; });
-    var sent = (store("ebrain-sent") || []).slice(0, 5), today = d.toDateString();
+    var sent = (store("ebrain-sent") || []).filter(function (i, k) { return k < 5 || state[i.qid]; }), today = d.toDateString();
     $("#h-sent").innerHTML = sent.length ? sent.map(function (i) {
-      return '<li><time>' + esc(i.day === today ? i.at : i.day.slice(4, 10)) + '</time><span class="dot d-' + esc(i.perm) + '"></span><span class="t"><b>' + esc(i.title) + '</b></span>' + (i.sent ? "" : '<span class="q">chờ gửi</span>') + '</li>';
+      return '<li><time>' + esc(i.day === today ? i.at : i.day.slice(4, 10)) + '</time><span class="dot d-' + esc(i.perm) + '"></span><span class="t"><b>' + esc(i.title) + '</b></span>' + (i.sent ? "" : '<span class="q">' + (state[i.qid] || "chờ gửi") + '</span>') + '</li>';
     }).join("") : '<li class="empty">Chưa gửi gì từ điện thoại này.</li>';
   }
   $("#h-mic").onclick = function () { go("nap"); startMic(); };
@@ -1109,7 +1275,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   function fullNote(it, turn) {      // chu day du + anh: tai ban da khoa tu Drive, mo ngay tren may nay
     var box = $("#s-full");
     box.innerHTML = '<div class="busy">Đang mở bản đầy đủ…</div>';
-    (notes[it.nid] ? Promise.resolve(notes[it.nid]) : api("phone_note", { id: it.nid }).then(function (d) {
+    (notes[it.nid] ? Promise.resolve(notes[it.nid]) : again("phone_note", { id: it.nid }, 2).then(function (d) {
       return d.data ? unsealJSON(d.data, "note:" + it.nid) : null;
     })).then(function (n) {
       if (turn !== sheetTurn) return;
@@ -1138,7 +1304,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     function next(k) {
       if (k >= f.parts) return Promise.resolve();
       if (f.parts > 1) say("Đang tải " + (k + 1) + "/" + f.parts + "…");
-      return api("phone_image", { id: nid, i: f.at + k }).then(function (d) {
+      return again("phone_image", { id: nid, i: f.at + k }, 2).then(function (d) {
         if (!d.data) throw new Error("File chưa có trên Drive. Máy tính sẽ gửi lên khi bật.");
         return unseal(d.data, "img:" + nid + ":" + (f.at + k));
       }).then(function (a) {
@@ -1186,7 +1352,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     var b = document.createElement("div");
     b.className = "busy"; b.textContent = "Đang mở ảnh" + (types.length > 1 ? " " + (i + 1) + "/" + types.length : "") + "…";
     $("#s-img").appendChild(b);
-    api("phone_image", { id: nid, i: i }).then(function (d) { if (!d.data) throw new Error("ảnh chưa có trên Drive"); return unseal(d.data, "img:" + nid + ":" + i); }).then(function (a) {
+    again("phone_image", { id: nid, i: i }, 2).then(function (d) { if (!d.data) throw new Error("ảnh chưa có trên Drive"); return unseal(d.data, "img:" + nid + ":" + i); }).then(function (a) {
       if (turn !== sheetTurn) return;
       var img = new Image(), u = URL.createObjectURL(new Blob([a], { type: types[i] }));
       shots.push(u); img.className = "shot"; img.alt = "Ảnh trong ghi chú"; img.src = u;
@@ -1594,14 +1760,18 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     buttons.forEach(function (b) { b.disabled = busy || (!t && !files.length); });
     $("#perms").hidden = !t && !files.length; $("#naphint").hidden = !$("#perms").hidden;      // chua co gi de luu thi chua bay nut
     if ($("#perms").hidden) $("#warn").style.display = "none";
-    var n = files.length;
+    var n = files.length, pics = 0;
     $("#files").innerHTML = files.map(function (f, i) {
-      var name = f.isImage ? (n > 1 ? "Ảnh " + (i + 1) : "Ảnh – thêm chú thích ở ô trên nếu muốn") : f.name;
+      var name = f.isImage ? (n > 1 ? "Ảnh " + ++pics : "Ảnh – thêm chú thích ở ô trên nếu muốn") : f.name;
       return '<span class="chip">' + (f.preview ? '<img alt="" src="' + f.preview + '">' : "") +
         '<span>' + esc(name) + (f.state ? '<small>' + esc(f.state) + '</small>' : "") + '</span>' +
         '<button type="button" data-rm="' + i + '" aria-label="Bỏ">×</button></span>';
     }).join("");
     scanHint();
+    try {      // J91: tai lai trang thi chu dang go van con (chi trong lan mo nay)
+      var v = [text.value, $("#title").value, $("#note").value];
+      if (v.join("")) sessionStorage.setItem("ebrain-draft", JSON.stringify(v)); else sessionStorage.removeItem("ebrain-draft");
+    } catch (e) {}
   }
   function scanHint() {      // PDF chi co hinh: noi truoc AI se thay file va ton bao nhieu
     var s = files.filter(function (f) { return f.scan; }), n = s.reduce(function (a, f) { return a + Math.min(f.scan, SCAN_MAX); }, 0);
@@ -1610,10 +1780,10 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     $("#scanhint").innerHTML = "<b>Bản scan chỉ có hình.</b> " + (scriptVersion >= 12 ? "Chọn <b>Công khai</b> hoặc <b>Riêng tư</b> thì AI đọc cả file, hết khoảng " + n * 25 + " đồng" + (s.some(function (f) { return f.scan > SCAN_MAX; }) ? " (chỉ " + SCAN_MAX + " trang đầu)" : "") + ". " : "") +
       "Chọn <b>Không gửi AI</b> thì AI không thấy file: gõ vài chữ ở ô trên để sau này tìm lại.";
   }
-  text.addEventListener("input", refresh);
+  [text, $("#title"), $("#note")].forEach(function (x) { x.addEventListener("input", refresh); });
   $("#files").addEventListener("click", function (e) {
     var b = e.target.closest ? e.target.closest("[data-rm]") : null;
-    if (b) { files.splice(+b.dataset.rm, 1); refresh(); }
+    if (b) { files.splice(+b.dataset.rm, 1).forEach(function (f) { upDrop(f.id); }); refresh(); }
   });
   $("#more").onclick = function () { this.setAttribute("aria-expanded", $("#extra").classList.toggle("open")); };
   $("#attach").onclick = function () { $("#fileinput").click(); };
@@ -1652,7 +1822,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     if (!arr.length) return;
     show("ok", arr.length > 1 ? "Đang chuẩn bị " + arr.length + " ảnh…" : "Đang chuẩn bị ảnh…");
     Promise.all(arr.map(shrink)).then(function (outs) {
-      outs.forEach(function (o) { files.push(o); });
+      outs.forEach(function (o) { files.push(upDraft(o)); });
       refresh();
       var codes = [];
       outs.forEach(function (o) { (o.codes || []).forEach(function (c) { if (codes.indexOf(c) < 0) codes.push(c); }); });
@@ -1673,7 +1843,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       if (isImageFile(f)) imgs.push(f);
       else if (!/\.(docx|doc|pdf|txt|md|xlsx|xls|csv)$/i.test(f.name)) errs.push(esc(f.name) + ": chỉ nhận ảnh, Word (.docx, .doc), Excel (.xlsx, .xls), PDF, CSV, .txt, .md.");
       else if (f.size > MAXB) errs.push(esc(f.name) + ": file quá lớn (tối đa 15 MB).");
-      else { files.push(f); readDoc(f); }
+      else { files.push(upDraft(f)); readDoc(f); }
     });
     if (imgs.length) addImages(imgs);
     refresh();
@@ -1785,77 +1955,49 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     var toSend = files.slice(), single = toSend.length === 1;
     // anh va PDF scan: chu o o tren la chu thich cua no
     var hasImg = toSend.some(function (f) { return f.isImage || f.scan; });
-    var allImg = toSend.length > 0 && toSend.every(function (f) { return f.isImage; });
     // moi file = 1 muc rieng; chu thich o o tren di kem tung anh (nen chu ngan van gui duoc)
-    var items = toSend.map(function (f, i) {
-      var it = { qid: Date.now() + "-" + i + "-" + Math.random().toString(36).slice(2, 8),
-                 perm: perm, text: f.isImage ? t : "", note: f.scan ? [t, baseNote].filter(Boolean).join("\n\n") : baseNote };
-      if (single) it.title = baseTitle;
-      if (f.codes && f.codes.length) it.note = (it.note ? it.note + "\n" : "") + "Mã vạch/QR (điện thoại đọc): " + f.codes.join(", ");
-      var cap = (it.text || "").split("\n")[0];
-      it._label = ((single && baseTitle) ? baseTitle
-        : f.isImage ? "📷 " + (cap || (single ? "Ảnh" : "Ảnh " + (i + 1)))
-        : f.name).slice(0, 80);
-      it._file = f;
-      return it;
+    var pics = 0, batch = toSend.map(function (f, i) {
+      var note = f.scan ? [t, baseNote].filter(Boolean).join("\n\n") : baseNote, cap = f.isImage ? t.split("\n")[0] : "";
+      if (f.codes && f.codes.length) note = (note ? note + "\n" : "") + "Mã vạch/QR (điện thoại đọc): " + f.codes.join(", ");
+      return { id: f.id, at: Date.now() + i / 1000, name: f.name, size: (f.goc || f).size, type: f.type, isImage: !!f.isImage, preview: f.preview || "", codes: f.codes || [], gocName: f.goc ? f.goc.name : "", gocType: f.goc ? f.goc.type : "",
+               perm: perm, text: f.isImage ? t : "", note: note, title: single ? baseTitle : "", s: "wait", msg: "", n: 0, file: f,
+               label: ((single && baseTitle) || (f.isImage ? "📷 " + ((single ? "" : ++pics + ". ") + (cap || "Ảnh")) : f.name)).slice(0, 80) };
     });
     // chi gui chu thanh muc rieng khi khong co anh di kem (voi anh, chu la chu thich)
     var textItem = (t && !hasImg) ? { qid: Date.now() + "-t-" + Math.random().toString(36).slice(2, 8),
       perm: perm, text: t, title: baseTitle, note: baseNote,
       supersedes: supersedes || undefined,
       _label: (baseTitle || t.split("\n")[0]).slice(0, 80) } : null;
-    var errs = [], okN = 0, queuedN = 0, failed = [], gocLost = 0;
-
-    function sendFile(i) {
-      if (i >= items.length) return Promise.resolve();
-      var it = items[i], f = it._file, lbl = it._label; delete it._file; delete it._label;
-      show("ok", items.length > 1 ? "Đang gửi " + (i + 1) + "/" + items.length + "…" : (f.isImage ? "Đang gửi ảnh…" : "Đang gửi file…"));
-      return (f.reading || Promise.resolve()).then(function () { return readB64(f); }).then(function (b64) {
-        it.file_name = f.name; it.file_b64 = b64;
-        if (f.doc) it.doc = f.doc;
-        if (f.goc) it.orig = { name: f.goc.name || f.name, blob: f.goc };
-        return sendItem(it);
-      }).then(function () {
-        remember(it.qid, lbl, perm, true); okN++;
-      }).catch(function (e) {
-        // mat song: giu anh/file nho trong may, tu gui khi co mang (khong mat anh vua chup)
-        if (it.file_b64 && it.file_b64.length + (it.doc ? String(it.doc.text).length : 0) < 3000000) {
-          var goc = it.orig && it.orig.blob, keep = {}, k;
-          for (k in it) keep[k] = it[k];
-          if (goc) keep.orig = { name: it.orig.name };
-          return (goc ? gocKeep(it, goc) : Promise.resolve()).catch(function () { delete keep.orig; gocLost++; }).then(function () {
-            var q = queue(); q.push(keep); localStorage.setItem("ebrain-queue", JSON.stringify(q)); remember(it.qid, lbl, perm, false); queuedN++;
-          }).catch(function () { failed.push(f); errs.push(esc(f.name) + ": " + esc(e.message || e)); });
-        }
-        failed.push(f); errs.push(esc(f.name) + ": " + esc(e.message || e));
-      }).then(function () { return sendFile(i + 1); });
-    }
-
-    var p = sendFile(0).then(function () {
+    var okN = 0, queuedN = 0;
+    var p = Promise.all(toSend.map(function (f) { return f.kept; })).then(function (kept) {
+      if (batch.length) {
+        batch.forEach(function (u, i) { u.mem = !kept[i]; remember(u.id, u.label, perm, false); });
+        if (ups.every(upOk)) upHide();
+        ups = ups.concat(batch); files = [];
+      }
+      if (textItem) {
+        var q = queue(); q.push(textItem); store("ebrain-queue", q);
+        remember(textItem.qid, textItem._label, perm, false);
+      }
+      return Promise.all(batch.map(upMeta));
+    }).then(function () {      // tu day tat ca da nam trong may: tai lai trang khong mat gi
+      text.value = ""; $("#title").value = ""; $("#note").value = "";
+      busy = false; refresh(); drawUps(); renderHome(); upPump();
+      if (navigator.vibrate) navigator.vibrate(30);
       if (!textItem) return;
-      var q = queue(); q.push(textItem); store("ebrain-queue", q);
-      remember(textItem.qid, textItem._label, perm, false);
-      if (isUrl(t) && perm !== "local" && scriptVersion >= 12) show("ok", "Đang lấy bài từ link…");
+      show("ok", isUrl(t) && perm !== "local" && scriptVersion >= 12 ? "Đang lấy bài từ link…" : "Đang gửi…");
       return flush().then(function () {
         if (queue().some(function (x) { return x.qid === textItem.qid; })) queuedN++; else okN++;
+        refreshPending(); loadIndex();
+        if (okN) show("ok", "<b>Đã gửi ✓</b> " + sentHint(perm, false));
+        if (queuedN) show("ok", "<b>Đã lưu trong máy ✓</b> Chưa có mạng – sẽ tự gửi khi có mạng.");
+        if (okN && !isUrl(t) && remAsks(t)) {      // J85: co nho nhac thi phai bao ro da dat hay chua
+          if (perm === "local") show("err", "<b>Đã lưu, nhưng không nhắc được.</b> Ghi chú “Không gửi AI” thì AI không đọc, nên eBrain không biết ngày giờ. Muốn được nhắc, gửi bằng “Riêng tư”.");
+          else remindWait(textItem.qid, function (h, ok) { show(ok ? "ok" : "err", h); });
+        }
       });
-    }).then(function () {
-      files = failed;
-      if (!errs.length) { text.value = ""; $("#title").value = ""; $("#note").value = ""; }
-      refreshPending(); loadIndex();
-      var parts = [];
-      if (okN) parts.push("<b>Đã gửi " + okN + (okN > 1 ? " mục ✓" : " ✓") + "</b> " +
-        (scriptVersion >= 12 ? (perm === "local" ? "Đã khóa. Xem và hỏi lại được ngay." : perm === "public" && scriptVersion >= 18 ? "Xem và hỏi lại được ngay. Máy tính sẽ phân loại miễn phí." : "AI đang phân loại. Xem và hỏi lại được ngay.")
-          : allImg && perm !== "local" ? "Máy tính sẽ cho AI chép chữ trong ảnh rồi đưa vào kho." : "Máy tính sẽ nhận trong vài phút."));
-      if (queuedN) parts.push("<b>Đã lưu " + queuedN + (queuedN > 1 ? " mục" : "") + " trong máy ✓</b> Chưa có mạng – sẽ tự gửi khi có mạng." + (gocLost ? " Riêng ảnh gốc quá lớn để giữ tạm: chỉ giữ được bản thu nhỏ. Muốn có ảnh gốc thì gửi lại ảnh khi có mạng." : ""));
-      if (errs.length) show("err", errs.concat(parts).join("<br>"));
-      else if (parts.length) show("ok", parts.join(" "));
-      if (textItem && okN && !errs.length && !isUrl(t) && remAsks(t)) {      // J85: co nho nhac thi phai bao ro da dat hay chua
-        if (perm === "local") show("err", "<b>Đã lưu, nhưng không nhắc được.</b> Ghi chú “Không gửi AI” thì AI không đọc, nên eBrain không biết ngày giờ. Muốn được nhắc, gửi bằng “Riêng tư”.");
-        else remindWait(textItem.qid, function (h, ok) { show(ok ? "ok" : "err", h); });
-      }
     });
-    p.then(function () { busy = false; refresh(); if (navigator.vibrate) navigator.vibrate(30); });
+    p.catch(function (e) { busy = false; refresh(); show("err", esc(e.message || "Chưa lưu được.")); });
   }
   function remember(qid, title, perm, sent) {
     var items = store("ebrain-sent") || [], d = new Date();
@@ -1916,13 +2058,13 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   $("#mic").onclick = function () { if (listening) stopMic(); else startMic(); };
 
   // ---------- khoi dong ----------
-  function syncAll() { refreshPending(); flush(); loadIndex(); }
+  function syncAll() { refreshPending(); flush(); loadIndex(); upPump(); }
 
   // ---------- tu lam moi: khong phai tai lai trang ----------
   // Dang mo app: 30 giay/lan lay so cho nhan + muc luc moi (muc luc chi tai khi co thay doi).
   // Ban app moi tren GitHub: tu tai lai khi ban dang o Trang chu va khong go/noi/cho AI.
   function quiet() {
-    return current === "home" && !$("#sheet").classList.contains("on") && !busy && !files.length && !text.value.trim() && !listening && !askTimer;
+    return current === "home" && !$("#sheet").classList.contains("on") && !busy && !upBusy && !files.length && !text.value.trim() && !listening && !askTimer;
   }
   var shellSig = "";
   function checkUpdate() {
@@ -1940,7 +2082,13 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   document.addEventListener("visibilitychange", function () { if (!document.hidden) checkUpdate(); });
   checkUpdate();
   if ("serviceWorker" in navigator) { navigator.serviceWorker.register("sw.js").catch(function () {}); navigator.serviceWorker.addEventListener("message", function (e) { if (e.data === "reminds") loadReminds(true); }); }
-  refresh(); go(cfg ? "home" : "pair"); if (cfg) useIndex(raw).then(syncAll).then(pushKeep);
+  try { var typed = cfg && JSON.parse(sessionStorage.getItem("ebrain-draft") || "null"); if (typed) { text.value = typed[0]; $("#title").value = typed[1]; $("#note").value = typed[2]; if (typed[1] || typed[2]) $("#extra").classList.add("open"); } } catch (e) {}
+  refresh(); go(!cfg ? "pair" : typed ? "nap" : "home");
+  if (cfg) upLoad().then(function (r) {      // dang chon do / dang gui do ma tai lai trang: mo lai dung cho dang lam
+    if (r.fresh) go("nap");
+    if (r.drafts) show("ok", "<b>Còn " + files.length + " file bạn chọn mà chưa lưu.</b> Vào tab Nạp, chọn Công khai, Riêng tư hoặc Không gửi AI để gửi.");
+    return useIndex(raw);
+  }).then(syncAll).then(pushKeep);
 })();
 </script>
 </body>

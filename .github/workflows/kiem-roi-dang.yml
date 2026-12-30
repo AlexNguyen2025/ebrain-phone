@@ -1,4 +1,4 @@
-# Moi lan day ma: mo app that, hoi nhung cau doi thuong (tests/hoi.js), do vi tri nut (tests/giaodien.js), va chan ban CU de len ban MOI.
+# Moi lan day ma: mo app that, hoi nhung cau doi thuong (tests/hoi.js), do vi tri nut (tests/giaodien.js), gui nhieu file (tests/tailen.js), va chan ban CU de len ban MOI.
 # Buoc "dang" chi chay khi Settings > Pages > Source = "GitHub Actions"; luc do kiem hong thi KHONG len dien thoai.
 name: Kiem roi dang
 on:
@@ -34,6 +34,8 @@ jobs:
         run: node tests/hoi.js
       - name: Nut bam trong tam tay, khong de nhau, ban phim khong che
         run: node tests/giaodien.js
+      - name: Tai lai trang khi dang gui khong mat file, khong gui trung
+        run: node tests/tailen.js
   dang:
     needs: kiem
     if: github.ref == 'refs/heads/main'
