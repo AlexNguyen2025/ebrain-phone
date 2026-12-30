@@ -602,7 +602,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       if (why) { var e = new Error(why); e.dup = 1; throw e; }
     });
   }
-  function upHide() { ups.filter(upOk).forEach(function (u) { upDrop(u.id); }); ups = ups.filter(function (u) { return !upOk(u); }); drawUps(); }
+  function upHide() { ups = ups.filter(function (u) { var done = upOk(u) || upDup(u); if (done) upDrop(u.id); return !done; }); drawUps(); }
   function upDup(u) { return u.s === "err" && !!u.dup; }
   function drawUps() {
     var n = ups.length, ok = ups.filter(upOk).length, dup = ups.filter(upDup).length, bad = ups.filter(function (u) { return u.s === "err"; }).length - dup, left = n - ok - bad - dup;
@@ -612,12 +612,12 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     if ($("#ups-head").innerHTML !== head) $("#ups-head").innerHTML = head;
     $("#ups-tip").textContent = !left ? "" : ups.some(function (u) { return u.mem && !upOk(u); }) ? "Máy hết chỗ giữ tạm: đừng đóng app cho tới khi gửi hết."
       : navigator.onLine === false ? "Chưa có mạng. File đã giữ trong máy, có mạng là tự gửi." : "Tải lại trang hoặc đóng app cũng không mất file. Mở lại là app gửi tiếp.";
-    $("#ups-hide").hidden = !ok || !!left;
+    $("#ups-hide").hidden = !(ok + dup) || !!left;
     $("#ups-list").innerHTML = ups.slice().sort(function (a, b) { return (b.s === "err") - (a.s === "err"); }).map(function (u) {
       return '<li class="s-' + u.s + '">' + (u.preview ? '<img class="pic" alt="" src="' + esc(u.preview) + '">' : '<span class="pic">' + esc((/\.(\w+)$/.exec(u.name) || ["", "file"])[1].toUpperCase().slice(0, 4)) + '</span>') +
         '<span class="nm"><b>' + esc(u.label) + '</b><small>' + fileSize(u.size) + " · " + (u.perm === "public" ? "Công khai" : u.perm === "local" ? "Không gửi AI" : "Riêng tư") + '</small>' + (u.msg ? '<small class="why">' + esc(u.msg) + '</small>' : "") + '</span>' +
         '<span class="st">' + (u.s === "ok" ? "Đã gửi ✓" : u.s === "err" ? (u.dup ? "Trùng" : "Chưa gửi được") : u.s === "up" ? "Đang gửi" : "Đang chờ") + '</span>' +
-        (u.s === "err" ? '<span class="acts"><button class="btn" type="button" data-again="' + esc(u.id) + '">' + (u.dup ? "Vẫn gửi" : "Thử lại") + '</button><button class="btn line" type="button" data-drop="' + esc(u.id) + '">Bỏ</button></span>' : "") + '</li>';
+        (u.s === "err" ? '<span class="acts"><button class="btn' + (u.dup ? " line" : "") + '" type="button" data-again="' + esc(u.id) + '">' + (u.dup ? "Vẫn gửi" : "Thử lại") + '</button><button class="btn line" type="button" data-drop="' + esc(u.id) + '">Bỏ</button></span>' : "") + '</li>';
     }).join("");
   }
   function upSync() {      // tab khac cua cung trinh duyet co the vua gui xong mot phan
