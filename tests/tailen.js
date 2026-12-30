@@ -68,6 +68,18 @@ const txt = (n) => ({ name: "bien-ban-" + n + ".txt", mimeType: "text/plain", bu
   check("mất mạng: file nằm chờ, không báo lỗi", /Đang chờ/.test((await rows()).join()), await rows());
   await ctx.setOffline(false); await say("Đã gửi 1 file"); check("có mạng thì tự gửi", got.length === 4, got.length);
 
+  console.log("gửi trùng file");
+  const again = { ...txt(9), name: "doi-ten-khac.txt" };
+  await pick([again, txt(10)]); await p.click('[data-perm="private"]'); await say("1 file trùng");
+  await p.waitForFunction(() => /bien-ban-10[^]*Đã gửi ✓/.test(document.querySelector("#ups-list").innerText));
+  r = await rows(); check("file đã gửi, đổi tên vẫn bị chặn; file mới vẫn đi", /doi-ten-khac.*Trùng/.test(r[0]) && got.length === 5, [r, got.length]);
+  check("báo rõ trùng với mục nào", await p.evaluate(() => /bien-ban-9/.test(document.querySelector("#ups-list .why").innerText)));
+  await p.reload(); await say("1 file trùng"); check("tải lại trang không tự gửi file trùng", got.length === 5, got.length);
+  await p.click('nav.bottom [data-v="nap"]'); await p.tap("[data-again]"); await say("Đã gửi"); await p.waitForFunction(() => !/Trùng/.test(document.querySelector("#ups-list").innerText) && /doi-ten[^]*Đã gửi ✓/.test(document.querySelector("#ups-list").innerText));
+  check("bấm Vẫn gửi thì gửi, có đánh dấu", got.length === 6 && got[5].again === "1", got.length);
+  got = []; await p.evaluate(() => localStorage.removeItem("ebrain-hash"));      // may tinh da nhan: ban ke trong ket se chan (thu o kho chinh)
+  await pick([txt(9)]); await p.click('[data-perm="private"]'); await p.waitForFunction(() => /bien-ban-9[^]*Đã gửi ✓/.test(document.querySelector("#ups-list").innerText)); check("mục cũ không còn thì gửi lại được", got.length === 1, got.length);
+
   check("không có lỗi JavaScript", !errs.length, errs);
   await br.close(); srv.close(); srv.closeAllConnections(); console.log(bad ? "\nHỎNG " + bad + " chỗ" : "\nĐạt hết"); process.exit(bad ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -579,12 +579,36 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     });
   }
   function upOk(u) { return u.s === "ok"; }
+  // ---------- chan gui trung file (J92): so dau van tay cua file voi kho (ket.h) va voi file may nay vua gui, may tinh chua nhan ----------
+  function hex16(buf) { return crypto.subtle.digest("SHA-256", buf).then(function (h) { return [].map.call(new Uint8Array(h).subarray(0, 8), function (x) { return (x < 16 ? "0" : "") + x.toString(16); }).join(""); }); }
+  function prints(f) {      // anh: ca ban goc lan ban thu nho; .txt/.md: so chu, giong dupes.py
+    if (!(window.crypto && crypto.subtle)) return Promise.resolve([]);
+    return Promise.all([f.goc, f].filter(Boolean).map(function (x) {
+      return x.arrayBuffer().then(function (a) { return hex16(/\.(txt|md)$/i.test(x.name) ? new TextEncoder().encode(new TextDecoder().decode(a).replace(/\r\n/g, "\n").trim()) : a); });
+    }));
+  }
+  function twinOf(hs) {
+    var hit = hs.map(function (h) { return has(ket.h || {}, h) ? ket.h[h] : null; }).filter(Boolean)[0];
+    if (hit) return "Đã có trong kho: “" + hit[0] + "”" + (hit[1] ? " (nạp " + hit[1].split("-").reverse().join("/") + ")" : "") + ".";
+    var live = {}, at = Date.parse(raw.updated) || 0;
+    Object.keys(pend).forEach(function (k) { if (pend[k].qid) live[pend[k].qid] = 1; });
+    hit = (store("ebrain-hash") || []).filter(function (s) { return (live[s.q] || s.at > at) && s.h.some(function (h) { return hs.indexOf(h) >= 0; }); })[0];
+    return hit ? "Máy này vừa gửi rồi: “" + hit.t + "”." : "";
+  }
+  function upTwin(u, f) {      // trung -> nem loi co dup, trang thai Trung; nguoi dung van chon Van gui duoc
+    return prints(f).catch(function () { return []; }).then(function (hs) {
+      u.h = hs;
+      var why = u.again || u.n ? "" : twinOf(hs);
+      if (why) { var e = new Error(why); e.dup = 1; throw e; }
+    });
+  }
   function upHide() { ups.filter(upOk).forEach(function (u) { upDrop(u.id); }); ups = ups.filter(function (u) { return !upOk(u); }); drawUps(); }
+  function upDup(u) { return u.s === "err" && !!u.dup; }
   function drawUps() {
-    var n = ups.length, ok = ups.filter(upOk).length, bad = ups.filter(function (u) { return u.s === "err"; }).length, left = n - ok - bad;
+    var n = ups.length, ok = ups.filter(upOk).length, dup = ups.filter(upDup).length, bad = ups.filter(function (u) { return u.s === "err"; }).length - dup, left = n - ok - bad - dup;
     $("#ups").hidden = !n;
     if (!n) return;
-    var head = (ok === n ? "<b>Đã gửi " + (n > 1 ? "hết " + n + " file" : "1 file") + " ✓</b>" : "<b>Đã gửi " + ok + "/" + n + " file</b>") + (bad ? ' <span class="bad">' + bad + " chưa gửi được</span>" : "");
+    var head = (ok === n ? "<b>Đã gửi " + (n > 1 ? "hết " + n + " file" : "1 file") + " ✓</b>" : "<b>Đã gửi " + ok + "/" + n + " file</b>") + (dup ? ' <span class="bad">' + dup + " file trùng, không gửi</span>" : "") + (bad ? ' <span class="bad">' + bad + " chưa gửi được</span>" : "");
     if ($("#ups-head").innerHTML !== head) $("#ups-head").innerHTML = head;
     $("#ups-tip").textContent = !left ? "" : ups.some(function (u) { return u.mem && !upOk(u); }) ? "Máy hết chỗ giữ tạm: đừng đóng app cho tới khi gửi hết."
       : navigator.onLine === false ? "Chưa có mạng. File đã giữ trong máy, có mạng là tự gửi." : "Tải lại trang hoặc đóng app cũng không mất file. Mở lại là app gửi tiếp.";
@@ -592,8 +616,8 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     $("#ups-list").innerHTML = ups.slice().sort(function (a, b) { return (b.s === "err") - (a.s === "err"); }).map(function (u) {
       return '<li class="s-' + u.s + '">' + (u.preview ? '<img class="pic" alt="" src="' + esc(u.preview) + '">' : '<span class="pic">' + esc((/\.(\w+)$/.exec(u.name) || ["", "file"])[1].toUpperCase().slice(0, 4)) + '</span>') +
         '<span class="nm"><b>' + esc(u.label) + '</b><small>' + fileSize(u.size) + " · " + (u.perm === "public" ? "Công khai" : u.perm === "local" ? "Không gửi AI" : "Riêng tư") + '</small>' + (u.msg ? '<small class="why">' + esc(u.msg) + '</small>' : "") + '</span>' +
-        '<span class="st">' + (u.s === "ok" ? "Đã gửi ✓" : u.s === "err" ? "Chưa gửi được" : u.s === "up" ? "Đang gửi" : "Đang chờ") + '</span>' +
-        (u.s === "err" ? '<span class="acts"><button class="btn" type="button" data-again="' + esc(u.id) + '">Thử lại</button><button class="btn line" type="button" data-drop="' + esc(u.id) + '">Bỏ</button></span>' : "") + '</li>';
+        '<span class="st">' + (u.s === "ok" ? "Đã gửi ✓" : u.s === "err" ? (u.dup ? "Trùng" : "Chưa gửi được") : u.s === "up" ? "Đang gửi" : "Đang chờ") + '</span>' +
+        (u.s === "err" ? '<span class="acts"><button class="btn" type="button" data-again="' + esc(u.id) + '">' + (u.dup ? "Vẫn gửi" : "Thử lại") + '</button><button class="btn line" type="button" data-drop="' + esc(u.id) + '">Bỏ</button></span>' : "") + '</li>';
     }).join("");
   }
   function upSync() {      // tab khac cua cung trinh duyet co the vua gui xong mot phan
@@ -613,9 +637,10 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       if (!r) throw new Error("Máy không còn giữ file này. Hãy chọn lại file.");
       return u.file = upMake(u, r);
     })).then(function (f) {
-      return (f.reading || Promise.resolve()).then(function () { return readB64(f); }).then(function (b64) {
+      return upTwin(u, f).then(function () { return f.reading; }).then(function () { return readB64(f); }).then(function (b64) {
         var it = { qid: u.id, perm: u.perm, text: u.text, note: u.note, file_name: u.name, file_b64: b64 };
         if (u.title) it.title = u.title;
+        if (u.again) it.again = "1";
         if (f.doc) it.doc = f.doc;
         if (f.goc) it.orig = { name: f.goc.name || u.name, blob: f.goc };
         return sendItem(it);
@@ -632,21 +657,24 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       tried[u.id] = 1; u.s = "up"; u.msg = ""; drawUps(); renderHome();
       return upMeta(u).then(function () { return upHad(u); }).then(function (had) { return had || upSend(u); }).then(function () {
         u.s = "ok"; u.file = null; okN++; last = u; markSent(u.id);
+        if (u.h && u.h.length) store("ebrain-hash", (store("ebrain-hash") || []).concat({ h: u.h, t: u.label, q: u.id, at: Date.now() }).slice(-200));
         if (!u.mem) upTx("readwrite", function (f, b) { b.delete(u.id); }).catch(function () {});
       }, function (e) {
         var off = navigator.onLine === false || e instanceof TypeError;
-        u.n = (u.n || 0) + 1;
+        if (!e.dup) u.n = (u.n || 0) + 1;
         if (off || (e.busy && u.n < 5)) { u.s = "wait"; u.msg = off ? "" : "Google đang bận, app sẽ tự gửi lại."; stop = off; }
-        else { u.s = "err"; u.msg = e.message || "Lỗi không rõ."; stop = !!e.need; }
+        else { u.s = "err"; u.msg = e.message || "Lỗi không rõ."; u.dup = e.dup ? 1 : 0; stop = !!e.need; }
+        if (u.dup) store("ebrain-sent", (store("ebrain-sent") || []).filter(function (i) { return i.qid !== u.id; }));
         if (off) setSync(false, "Mất mạng");
       }).then(function () { if (cfg) { drawUps(); renderHome(); return upMeta(u); } }).then(next);
     }
     function run() { return upSync().then(next); }
     return (navigator.locks ? navigator.locks.request("ebrain-up", run) : run()).catch(function () {}).then(function () {
       upBusy = false; drawUps();
-      var wait = ups.filter(function (u) { return u.s === "wait"; }), bad = ups.filter(function (u) { return u.s === "err"; }).length;
+      var wait = ups.filter(function (u) { return u.s === "wait"; }), dup = ups.filter(function (u) { return upDup(u) && tried[u.id]; }).length, bad = ups.filter(function (u) { return u.s === "err" && !u.dup; }).length;
       if (okN) { refreshPending(); loadIndex(); }
       if (bad) show("err", "<b>" + bad + " file chưa gửi được.</b> Xem trong tab Nạp, bấm Thử lại.");
+      else if (dup) show("ok", "<b>" + dup + " file trùng nên không gửi.</b> " + (okN ? "Đã gửi " + okN + " file còn lại. " : "") + "Xem trong tab Nạp.");
       else if (wait.length && !okN && navigator.onLine === false) show("ok", "<b>Đã giữ " + wait.length + " file trong máy ✓</b> Có mạng là app tự gửi.");
       else if (okN) show("ok", "<b>Đã gửi " + okN + (okN > 1 ? " mục ✓" : " ✓") + "</b> " + sentHint(last.perm, last.isImage));
       if (wait.some(function (u) { return !tried[u.id]; }) && !stop) return upPump();
@@ -662,10 +690,13 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     var b = e.target.closest("[data-again],[data-drop]"), u = b && ups.filter(function (x) { return x.id === (b.dataset.again || b.dataset.drop); })[0];
     if (!u) return;
     if (b.dataset.drop) {
-      if (!confirm("Bỏ file này, không gửi nữa?")) return;
+      if (!u.dup && !confirm("Bỏ file này, không gửi nữa?")) return;
       ups = ups.filter(function (x) { return x !== u; }); upDrop(u.id);
       store("ebrain-sent", (store("ebrain-sent") || []).filter(function (i) { return i.qid !== u.id; })); renderHome();
-    } else { u.s = "wait"; u.msg = ""; u.n = 1; upMeta(u); upPump(); }
+    } else {
+      if (u.dup) { u.again = 1; u.dup = 0; remember(u.id, u.label, u.perm, false); } else u.n = 1;
+      u.s = "wait"; u.msg = ""; upMeta(u); upPump();
+    }
     drawUps();
   });
   function bare(it) { var o = {}; for (var k in it) if (k !== "doc" && k !== "orig") o[k] = it[k]; return o; }
@@ -727,7 +758,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       return crypto.subtle.decrypt({ name: "AES-GCM", iv: a.slice(0, 12) }, k, a.slice(12));
     }).then(function (b) {
       var o = JSON.parse(new TextDecoder().decode(b));
-      return { state: "ok", n: o.n || {}, docs: o.docs || [] };
+      return { state: "ok", n: o.n || {}, docs: o.docs || [], h: o.h || {} };
     }).catch(function () { return { state: "need", n: {}, docs: [] }; });
   }
   function reveal(s) {      // ma -> so that
@@ -821,7 +852,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   // Khong gui AI: khoa ca chu lan file. Con lai: AI doc duoc chu, nhung so giay to / mat khau da thanh ma; file (tru anh) cung khoa.
   function sealItem(it) {
     var out = { qid: it.qid, perm: it.perm, edit: it.edit || "", base: it.base || "" }, found = {};
-    var x = { version: it.version || "", supersedes: it.supersedes || "" }, job = Promise.resolve("");
+    var x = { version: it.version || "", supersedes: it.supersedes || "", again: it.again || "" }, job = Promise.resolve("");
     if (!lockReady()) {
       if (it.perm !== "local" && !it.edit && !it.base) return Promise.resolve(bare(it));      // nhu truoc: Google tu giau so voi AI
       var e = new Error("Chưa có chìa khóa đúng nên chưa gửi được. Trên máy tính mở tab Điện thoại, quét lại mã QR rồi thử lại. Ghi chú vẫn giữ trong máy này."); e.need = true;
@@ -888,7 +919,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       return unsealJSON(p.lock, "inbox:" + p.qid).then(function (o) { return { p: p, x: o.x || {}, n: o.n || {} }; }).catch(function () { return null; });
     });
     return Promise.all(jobs).then(function (got) {
-      return ups.filter(function (u) { return !upOk(u); }).map(function (u) { return { qid: u.id, perm: u.perm, text: u.text, note: u.note, title: u.title, file_name: u.name }; }).concat(queue()).reverse().map(function (q) { return { p: q, x: {}, n: {}, wait: true }; }).concat(got.filter(Boolean)).filter(function (g) {
+      return ups.filter(function (u) { return !upOk(u) && !upDup(u); }).map(function (u) { return { qid: u.id, perm: u.perm, text: u.text, note: u.note, title: u.title, file_name: u.name }; }).concat(queue()).reverse().map(function (q) { return { p: q, x: {}, n: {}, wait: true }; }).concat(got.filter(Boolean)).filter(function (g) {
         var k = g.p.qid; if (seen[k]) return false; seen[k] = 1; return true;
       });
     });
