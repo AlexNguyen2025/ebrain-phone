@@ -179,6 +179,7 @@ button:focus-visible, summary:focus-visible { outline: 3px solid #0E6E73; outlin
 #sheet label input, #sheet label textarea { display: block; margin-top: 6px; border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--bg); font-size: 16px; font-weight: 400; min-height: 48px; }
 #sheet label textarea { min-height: 72px; resize: vertical; } #sheet label textarea.long { min-height: 38vh; }
 .acts { display: flex; gap: 10px; margin-top: 12px; } .acts .btn { flex: 1; }
+.filerow { margin: 0 0 14px; } .filerow .btn + .btn { margin-left: 10px; } .filerow .hint { margin: 6px 0 0; overflow-wrap: anywhere; } .filerow [data-tip]:empty { display: none; }
 .btn.line { background: #fff; border: 1px solid var(--line); color: var(--navy); }
 .dev { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--line); } .dev .t { flex: 1; min-width: 0; }
 .dev b { display: block; color: var(--ink); font-size: 15px; overflow-wrap: anywhere; } .dev small { color: var(--grey); font-size: 13px; }
@@ -453,7 +454,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   function knowVersion(v) { scriptVersion = v || 3; if (cfg && cfg.d && cfg.s !== scriptVersion) { cfg.s = scriptVersion; store("ebrain-cfg", cfg); } }
   function wipe(head) {      // bi ngat: xoa moi thu cua eBrain tren trinh duyet nay
     try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf("ebrain-") === 0) localStorage.removeItem(k); }); } catch (e) {}
-    pushDrop();
+    pushDrop(); if (hasBox) caches.delete(GOC);
     reminds = []; todos = []; cfg = null; linking = null; pend = {}; notes = {}; pendingN = 0; lastQ = ""; files = []; text.value = "";
     sortOff = ""; $("#hoi-body").innerHTML = ""; $("#q").value = ""; closeSheet(true); $("#pairhead").textContent = head;
     useIndex({ updated: "", items: [] });
@@ -471,7 +472,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     flushing = true;
     var item = q[0];
     return sendItem(item).then(function () {
-      store("ebrain-queue", queue().slice(1));
+      store("ebrain-queue", queue().slice(1)); gocDrop(item);
       markSent(item.qid);
       flushing = false;
       return flush();
@@ -488,10 +489,24 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       setSync(true, "Đã kết nối"); renderHome();
     }).catch(function () { setSync(false, "Mất mạng"); renderHome(); });
   }
-  function sendItem(it) {
-    return link().then(function () { return fill(it); }).then(function (x) { return scriptVersion >= 11 ? sealItem(x) : bare(x); }).then(function (o) { return api("phone_save", { item: o }); });
+  var GOC = "ebrain-goc", hasBox = "caches" in window;      // anh goc cua muc chua gui duoc: qua lon cho localStorage nen nam rieng
+  function gocKey(it) { return "goc/" + encodeURIComponent(it.qid); }
+  function gocKeep(it, blob) { return hasBox ? caches.open(GOC).then(function (c) { return c.put(gocKey(it), new Response(blob)); }) : Promise.reject(new Error("khong co cho cat")); }
+  function gocDrop(it) { if (hasBox && it.orig) caches.open(GOC).then(function (c) { return c.delete(gocKey(it)); }).catch(function () {}); }
+  function withGoc(it) {
+    if (!it.orig || !lockReady()) return Promise.resolve(it);
+    var got = it.orig.blob ? Promise.resolve(it.orig.blob) : hasBox ? caches.open(GOC).then(function (c) { return c.match(gocKey(it)); }).then(function (r) { return r && r.blob(); }) : Promise.resolve(null);
+    return got.then(function (b) { return b && b.arrayBuffer(); }).catch(function () { return null; }).then(function (a) {
+      var o = {}, k;
+      for (k in it) o[k] = it[k];
+      if (a) o.orig = { name: it.orig.name, bytes: new Uint8Array(a) }; else delete o.orig;
+      return o;
+    });
   }
-  function bare(it) { var o = {}; for (var k in it) if (k !== "doc") o[k] = it[k]; return o; }
+  function sendItem(it) {
+    return link().then(function () { return withGoc(it); }).then(fill).then(function (x) { return scriptVersion >= 11 ? sealItem(x) : bare(x); }).then(function (o) { return api("phone_save", { item: o }); });
+  }
+  function bare(it) { var o = {}; for (var k in it) if (k !== "doc" && k !== "orig") o[k] = it[k]; return o; }
   function stem(name) { return String(name || "").replace(/\.\w+$/, ""); }
   // Ban 12 (J80): .txt / .md gui nhu ghi chu; link: Google tai trang, may nay tach bai viet. Khong lay duoc bai -> gui link, may tinh lay nhu truoc.
   function fill(it) {
@@ -645,7 +660,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     var out = { qid: it.qid, perm: it.perm, edit: it.edit || "", base: it.base || "" }, found = {};
     var x = { version: it.version || "", supersedes: it.supersedes || "" }, job = Promise.resolve("");
     if (!lockReady()) {
-      if (it.perm !== "local" && !it.edit && !it.base) return Promise.resolve(it);      // nhu truoc: Google tu giau so voi AI
+      if (it.perm !== "local" && !it.edit && !it.base) return Promise.resolve(bare(it));      // nhu truoc: Google tu giau so voi AI
       var e = new Error("Chưa có chìa khóa đúng nên chưa gửi được. Trên máy tính mở tab Điện thoại, quét lại mã QR rồi thử lại. Ghi chú vẫn giữ trong máy này."); e.need = true;
       return Promise.reject(e);
     }
@@ -653,8 +668,14 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     ["title", "text", "note"].forEach(function (f) { if (local) x[f] = it[f] || ""; else out[f] = hideText(it[f], found); });
     if (it.url) { out.url = hideText(it.url, found); x.author = it.author || ""; x.published = it.published || ""; }
     if (it.file_b64) {
-      if (!local && /\.(jpe?g|png|webp)$/i.test(it.file_name)) { out.file_name = it.file_name; out.file_b64 = it.file_b64; }
-      else {
+      var o = it.orig && it.orig.bytes;      // J90: anh goc luon khoa, AI chi thay ban thu nho
+      if (o) x.orig_name = it.orig.name;
+      if (!local && /\.(jpe?g|png|webp)$/i.test(it.file_name)) { out.file_name = it.file_name; out.file_b64 = it.file_b64; if (o) job = seal(o, "file:" + it.qid); }
+      else if (local && o) {      // 1 goi = ban thu nho + ban goc noi lien
+        var small = unb64(it.file_b64), both = new Uint8Array(small.length + o.length);
+        both.set(small); both.set(o, small.length);
+        x.file_name = it.file_name; x.orig_at = String(small.length); job = seal(both, "file:" + it.qid);
+      } else {
         x.file_name = it.file_name;
         if (!local && d.scan) { out.file_name = hideText(name, found) + ".pdf"; out.file_b64 = it.file_b64; out.scan = d.scan; out.fname = hideText(name, found); }     // PDF chi co hinh: AI phai thay file moi doc duoc
         else job = seal(unb64(it.file_b64), "file:" + it.qid);
@@ -733,7 +754,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
         date: d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()), note: state + (i === "1" ? remindNote(p) : ""), url: p.url ? f("url") : "",
         locked: local, private: p.perm === "private", own: !(doc || p.url), pending: true, label: doc || p.url ? "unverified" : "known",
         topics: (s.k || []).map(reveal), cats: local ? ["Không gửi AI"] : s.c || [],
-        fresh: { title: f("title"), text: t, note: f("note"), perm: p.perm, edit: p.edit || "", base: p.base || "", file: file, url: p.url || "", img: !!(p.img || /\.(jpe?g|png|webp)$/i.test(file)),
+        fresh: { title: f("title"), text: t, note: f("note"), perm: p.perm, edit: p.edit || "", base: p.base || "", file: file, url: p.url || "", img: !!(p.img || /\.(jpe?g|png|webp)$/i.test(file)), orig: g.x.orig_name || "", at: +g.x.orig_at || 0,
                  name: g.wait || !p.u ? "" : p.name, full: !!g.x.full } };
     });
   }
@@ -1033,7 +1054,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
   function openItem(it) {
     var turn = ++sheetTurn;
     dirty = null;
-    $("#sheet-panel").innerHTML = '<div class="grab"></div>' + tagFor(it) + '<h3>' + esc(it.title) + '</h3><p class="full" id="s-text">' + esc(it.statement) + '</p><div id="s-full"></div>' +
+    $("#sheet-panel").innerHTML = '<div class="grab"></div>' + tagFor(it) + '<h3>' + esc(it.title) + '</h3><div id="s-files"></div><p class="full" id="s-text">' + esc(it.statement) + '</p><div id="s-full"></div>' +
       (it.locked ? '<p class="hint">AI không đọc ghi chú này. Trên Drive chỉ có bản đã khóa.</p>' : "") +
       (it.note ? '<p class="hint">' + esc(it.note) + '</p>' : "") +
       '<p class="hint">' + esc(dmy(it.date)) + (it.cats && it.cats.length ? " · Chủ đề: " + esc(it.cats.join(", ")) : "") + '</p>' +
@@ -1056,12 +1077,24 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
     words(F.text);
     var tail = document.createElement("p"); tail.className = "hint";
     tail.textContent = F.file ? F.file + ": sửa được sau khi máy tính nhận." : "Sửa được sau khi máy tính nhận."; $("#s-full").appendChild(tail);
-    if (!F.name || scriptVersion < 12 || !(F.img || F.full)) return;
+    if (!F.name || scriptVersion < 12) return;
+    var binP = null;
+    function bin() {      // {see: byte de xem, goc: byte goc}; tai 1 lan dung cho ca hai
+      return binP = binP || api("phone_item", { name: F.name, part: "bin" }).then(function (d) {
+        if (d.gone) throw new Error("máy tính vừa nhận ghi chú này, đóng lại rồi mở ra");
+        return (d.lockfile ? unseal(d.lockfile, "file:" + it.qid) : Promise.resolve(null)).then(function (a) {
+          var b = d.file_b64 ? unb64(d.file_b64) : null;
+          return !a ? { see: b, goc: b } : F.at ? { see: a.slice(0, F.at), goc: a.slice(F.at) } : { see: b || a, goc: a };
+        });
+      }).catch(function (e) { binP = null; throw e; });
+    }
+    if (F.file) fileRow($("#s-files"), { name: F.orig || (F.file === "file" ? it.title.replace(/^📎 /, "") : F.file), small: F.img && !F.orig }, function () { return bin().then(function (b) { return b.goc; }); });
+    if (!(F.img || F.full)) return;
     var busyBox = document.createElement("div"); busyBox.className = "busy"; busyBox.textContent = F.img ? "Đang mở ảnh…" : "Đang mở bản đầy đủ…"; $("#s-full").insertBefore(busyBox, tail);
-    api("phone_item", { name: F.name, part: F.img ? "bin" : "doc" }).then(function (d) {
+    (F.img ? bin() : api("phone_item", { name: F.name, part: "doc" })).then(function (d) {
+      if (F.img) return d.see;
       if (d.gone) return null;
-      if (!F.img) return d.lockdoc ? unseal(d.lockdoc, "doc:" + it.qid).then(function (b) { return new TextDecoder().decode(b); }) : (d.doc || []).map(reveal).join("\n\n");
-      return d.lockfile ? unseal(d.lockfile, "file:" + it.qid) : d.file_b64 ? unb64(d.file_b64) : null;
+      return d.lockdoc ? unseal(d.lockdoc, "doc:" + it.qid).then(function (b) { return new TextDecoder().decode(b); }) : (d.doc || []).map(reveal).join("\n\n");
     }).then(function (r) {
       if (turn !== sheetTurn) return;
       busyBox.remove();
@@ -1088,10 +1121,65 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
         (n.problem ? '<p class="hint">' + esc(n.problem) + '</p>' : "") + '<div id="s-img"></div>' +
         (n.note ? '<h4>Lời ghi kèm</h4><p class="full">' + esc(n.note) + '</p>' : "") + (!n.editable && n.why ? '<p class="hint">' + esc(n.why) + '</p>' : "");
       if (n.editable) canEdit(it, n, turn);
+      $("#s-files").innerHTML = "";
+      (n.files || []).forEach(function (f) { fileRow($("#s-files"), f, function (say) { return filePieces(it.nid, f, say); }); });
       loadShots(it.nid, n.images || [], 0, turn);
     }).catch(function (e) {
       if (turn === sheetTurn) box.innerHTML = '<p class="hint">' + (navigator.onLine === false ? "Cần mạng để mở bản đầy đủ và ảnh." : "Chưa mở được bản đầy đủ: " + esc(e.message || "lỗi giải khóa")) + '</p>';
     });
+  }
+  // ---------- tai file goc (J90): dung tung byte nhu luc gui; Google chi giu ban da khoa, may nay tu mo ----------
+  var MIME = { pdf: "application/pdf", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", doc: "application/msword",
+    xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xls: "application/vnd.ms-excel", csv: "text/csv", txt: "text/plain",
+    jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif", heic: "image/heic", heif: "image/heif" };
+  function fileSize(n) { return n < 1e6 ? Math.max(1, Math.round(n / 1e3)) + " KB" : (n / 1e6).toFixed(1).replace(".", ",") + " MB"; }
+  function filePieces(nid, f, say) {
+    var out = new Uint8Array(f.size), at = 0;
+    function next(k) {
+      if (k >= f.parts) return Promise.resolve();
+      if (f.parts > 1) say("Đang tải " + (k + 1) + "/" + f.parts + "…");
+      return api("phone_image", { id: nid, i: f.at + k }).then(function (d) {
+        if (!d.data) throw new Error("File chưa có trên Drive. Máy tính sẽ gửi lên khi bật.");
+        return unseal(d.data, "img:" + nid + ":" + (f.at + k));
+      }).then(function (a) {
+        if (at + a.length > f.size) throw new Error("File tải về không khớp bản gốc.");
+        out.set(a, at); at += a.length; return next(k + 1);
+      });
+    }
+    return next(0).then(function () { return crypto.subtle.digest("SHA-256", out); }).then(function (h) {
+      var hex = [].map.call(new Uint8Array(h), function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
+      if (at !== f.size || hex !== f.sha) throw new Error("File tải về không khớp bản gốc.");
+      return out;
+    });
+  }
+  function fileRow(box, f, get) {
+    var row = document.createElement("div"), b, tip, turn = sheetTurn;
+    row.className = "filerow";
+    row.innerHTML = '<button class="btn" type="button">Tải file gốc</button><p class="hint">' + esc(f.name) + (f.size ? " · " + fileSize(f.size) : "") +
+      (f.small ? "<br>Ảnh này gửi khi app còn thu nhỏ ảnh, nên chỉ có bản thu nhỏ." : "") + '</p><p class="hint" data-tip></p>';
+    box.appendChild(row); b = row.querySelector("button"); tip = row.querySelector("[data-tip]");
+    if (f.parts === 0) { b.disabled = true; tip.textContent = "File quá lớn để tải trên điện thoại: mở trang eBrain trên máy tính để tải."; return; }
+    b.onclick = function () {
+      b.disabled = true; b.textContent = "Đang tải…"; tip.textContent = "";
+      get(function (t) { b.textContent = t; }).then(function (bytes) {
+        if (turn !== sheetTurn) return;
+        if (!bytes) throw new Error("Không thấy file gốc.");
+        var type = MIME[(/\.(\w+)$/.exec(f.name) || ["", ""])[1].toLowerCase()] || "application/octet-stream", file = new File([bytes], f.name, { type: type });
+        var can = false; try { can = !!(navigator.canShare && navigator.canShare({ files: [file] })); } catch (e) {}
+        function share() { navigator.share({ files: [file] }).catch(function (e) { if (e && e.name !== "AbortError") tip.textContent = "Máy này không mở được bảng chia sẻ."; }); }
+        b.disabled = false;
+        if (can && /iP(hone|ad|od)|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) {      // iPhone: luu qua bang chia se, phai bam them 1 lan
+          b.textContent = "Lưu hoặc gửi file"; b.onclick = share; tip.textContent = "Đã tải xong. Bấm nút trên rồi chọn Lưu vào Tệp hoặc Lưu hình ảnh."; return;
+        }
+        var a = document.createElement("a"), u = URL.createObjectURL(file);
+        a.href = u; a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(u); }, 60000);
+        b.textContent = "Tải lại"; tip.textContent = "✓ Đã tải, xem trong mục Tải xuống (Tệp) của máy.";
+        if (can && !row.querySelector("[data-share]")) {
+          var s = document.createElement("button"); s.type = "button"; s.className = "btn line"; s.setAttribute("data-share", ""); s.textContent = "Gửi cho người khác"; s.onclick = share; b.after(s);
+        }
+      }).catch(function (e) { if (turn !== sheetTurn) return; b.disabled = false; b.textContent = "Tải lại"; tip.textContent = navigator.onLine === false ? "Cần mạng để tải file." : "Chưa tải được: " + (e.message || "lỗi giải khóa"); });
+    };
   }
   function loadShots(nid, types, i, turn) {
     if (i >= types.length || turn !== sheetTurn) return;
@@ -1543,6 +1631,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
           if (!b) return bad(new Error("Không xử lý được ảnh"));
           var d = new Date(), name = "Anh " + d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + "-" + pad(d.getMinutes()) + ".jpg";
           var out = new File([b], name, { type: "image/jpeg" });
+          if (f.size && f.size <= MAXB) out.goc = f;      // gui kem dung file nay de sau tai lai duoc ban goc
           out.isImage = true; out.preview = c.toDataURL("image/jpeg", 0.4); out.codes = [];
           // Android Chrome: doc ma vach / QR ngay tren dien thoai (AI khong giai ma duoc cac vach)
           if (!("BarcodeDetector" in window)) return ok(out);
@@ -1715,7 +1804,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       perm: perm, text: t, title: baseTitle, note: baseNote,
       supersedes: supersedes || undefined,
       _label: (baseTitle || t.split("\n")[0]).slice(0, 80) } : null;
-    var errs = [], okN = 0, queuedN = 0, failed = [];
+    var errs = [], okN = 0, queuedN = 0, failed = [], gocLost = 0;
 
     function sendFile(i) {
       if (i >= items.length) return Promise.resolve();
@@ -1724,13 +1813,19 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       return (f.reading || Promise.resolve()).then(function () { return readB64(f); }).then(function (b64) {
         it.file_name = f.name; it.file_b64 = b64;
         if (f.doc) it.doc = f.doc;
+        if (f.goc) it.orig = { name: f.goc.name || f.name, blob: f.goc };
         return sendItem(it);
       }).then(function () {
         remember(it.qid, lbl, perm, true); okN++;
       }).catch(function (e) {
         // mat song: giu anh/file nho trong may, tu gui khi co mang (khong mat anh vua chup)
         if (it.file_b64 && it.file_b64.length + (it.doc ? String(it.doc.text).length : 0) < 3000000) {
-          try { var q = queue(); q.push(it); localStorage.setItem("ebrain-queue", JSON.stringify(q)); remember(it.qid, lbl, perm, false); queuedN++; return; } catch (x) {}
+          var goc = it.orig && it.orig.blob, keep = {}, k;
+          for (k in it) keep[k] = it[k];
+          if (goc) keep.orig = { name: it.orig.name };
+          return (goc ? gocKeep(it, goc) : Promise.resolve()).catch(function () { delete keep.orig; gocLost++; }).then(function () {
+            var q = queue(); q.push(keep); localStorage.setItem("ebrain-queue", JSON.stringify(q)); remember(it.qid, lbl, perm, false); queuedN++;
+          }).catch(function () { failed.push(f); errs.push(esc(f.name) + ": " + esc(e.message || e)); });
         }
         failed.push(f); errs.push(esc(f.name) + ": " + esc(e.message || e));
       }).then(function () { return sendFile(i + 1); });
@@ -1752,7 +1847,7 @@ nav.bottom button.on span { background: var(--gold-t); padding: 1px 10px; border
       if (okN) parts.push("<b>Đã gửi " + okN + (okN > 1 ? " mục ✓" : " ✓") + "</b> " +
         (scriptVersion >= 12 ? (perm === "local" ? "Đã khóa. Xem và hỏi lại được ngay." : perm === "public" && scriptVersion >= 18 ? "Xem và hỏi lại được ngay. Máy tính sẽ phân loại miễn phí." : "AI đang phân loại. Xem và hỏi lại được ngay.")
           : allImg && perm !== "local" ? "Máy tính sẽ cho AI chép chữ trong ảnh rồi đưa vào kho." : "Máy tính sẽ nhận trong vài phút."));
-      if (queuedN) parts.push("<b>Đã lưu " + queuedN + (queuedN > 1 ? " mục" : "") + " trong máy ✓</b> Chưa có mạng – sẽ tự gửi khi có mạng.");
+      if (queuedN) parts.push("<b>Đã lưu " + queuedN + (queuedN > 1 ? " mục" : "") + " trong máy ✓</b> Chưa có mạng – sẽ tự gửi khi có mạng." + (gocLost ? " Riêng ảnh gốc quá lớn để giữ tạm: chỉ giữ được bản thu nhỏ. Muốn có ảnh gốc thì gửi lại ảnh khi có mạng." : ""));
       if (errs.length) show("err", errs.concat(parts).join("<br>"));
       else if (parts.length) show("ok", parts.join(" "));
       if (textItem && okN && !errs.length && !isUrl(t) && remAsks(t)) {      // J85: co nho nhac thi phai bao ro da dat hay chua

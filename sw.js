@@ -1,6 +1,6 @@
 // OPS eBrain – service worker: mo app duoc khi mat song (giao dien luu san). Ghi chu cho gui nam trong localStorage.
 // Co mang: LUON hoi lai GitHub (cache: "no-cache") -> ban sua moi co ngay, khong doi bo nho dem 10 phut cua Pages.
-const CACHE = "ebrain-v27", CFG = "ebrain-cfg";      // CFG: dia chi + khoa cua may nay, de hoi noi dung nhac khi app dang dong
+const CACHE = "ebrain-v28", GOC = "ebrain-goc", CFG = "ebrain-cfg";      // CFG: dia chi + khoa cua may nay, de hoi noi dung nhac khi app dang dong
 const SHELL = ["./", "index.html", "docfile.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
@@ -9,7 +9,7 @@ self.addEventListener("install", (e) => {
 });
 
 self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== CFG).map((k) => caches.delete(k))))
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== CFG && k !== GOC).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
